@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Edge Waiting Room</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  --paper: #f5f5f5; --paper-2: #ececec; --card: #ffffff;
+  --ink: #2d3142; --muted: #4f5d75; --soft: #7a8399;
+  --rule: rgba(45,49,66,0.12); --rule-solid: #bfc0c0;
+  --accent: #eb6c36; --accent-tint: rgba(235,108,54,0.08); --link: #2e5aa8;
+  --sans: 'Geist', system-ui, -apple-system, sans-serif;
+  --serif: 'Instrument Serif', Georgia, serif;
+  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+}
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.7 var(--sans); overflow-wrap: break-word; }
+.wrap { max-width: 1100px; margin: 0 auto; padding: 56px 24px 72px; }
+.eyebrow { font: 500 11px/1.4 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+h1 { font: 400 clamp(34px, 5vw, 54px)/1.08 var(--serif); letter-spacing: -.02em; margin: 0 0 18px; max-width: 20ch; }
+.lede { font-size: 19px; line-height: 1.6; color: var(--muted); max-width: 62ch; margin: 0 0 36px; }
+h2 { font: 400 32px/1.15 var(--serif); letter-spacing: -.01em; margin: 72px 0 8px; display: flex; gap: 14px; align-items: baseline; }
+h2 .n { font: 500 12px var(--mono); letter-spacing: .12em; color: var(--accent); }
+h3 { font: 600 17px/1.4 var(--sans); margin: 28px 0 8px; }
+p { margin: 0 0 14px; max-width: 72ch; }
+.sub { color: var(--muted); margin-bottom: 22px; }
+ul { margin: 0 0 16px; padding-left: 20px; max-width: 72ch; }
+li { margin: 0 0 8px; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+code { background: var(--paper-2); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+pre { font: 13px/1.6 var(--mono); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; }
+b, strong { font-weight: 600; }
+
+.stats { display: grid; grid-template-columns: 1.15fr 1fr 1fr 0.9fr 1.05fr; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
+.stat { padding: 18px 20px; border-left: 1px solid var(--rule); }
+.stat:first-child { border-left: 0; }
+.stat .v { font: 400 36px/1 var(--serif); letter-spacing: -.02em; }
+.stat .v.accent { color: var(--accent); }
+.stat .k { font: 500 10px/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+
+.cards { display: grid; gap: 14px; grid-template-columns: 1.1fr 1fr 0.9fr; margin: 18px 0; }
+.cards.two { grid-template-columns: 1.1fr 0.9fr; }
+.card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 20px; }
+.card h3 { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.card p, .card li { font-size: 15px; }
+.card p:last-child, .card ul:last-child { margin-bottom: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.dot.accent { background: var(--accent); }
+.dot.ink { background: var(--ink); }
+
+figure { margin: 22px 0 10px; }
+.diagram-container { width: 100%; overflow-x: auto; background: var(--paper); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.diagram-container svg { display: block; width: 100%; }
+.scroll-hint { display: none; font: 500 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); margin: 0 0 6px; }
+@media (max-width: 1100px) { .scroll-hint { display: block; } }
+figcaption { font: italic 400 16px/1.5 var(--serif); color: var(--muted); margin-top: 10px; max-width: 80ch; }
+
+.table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; margin: 18px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.6; }
+th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-top: 1px solid var(--rule); overflow-wrap: break-word; }
+thead th { border-top: 0; font: 500 10.5px/1.5 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); background: var(--paper-2); }
+th[scope=row] { font-weight: 600; }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tr.total td, tr.total th { font-weight: 600; border-top: 1px solid var(--rule-solid); }
+.note { font-size: 13.5px; color: var(--soft); max-width: 80ch; }
+.callout { border-left: 2px solid var(--accent); padding: 4px 0 4px 18px; margin: 22px 0; font: italic 400 21px/1.45 var(--serif); color: var(--ink); max-width: 60ch; }
+footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule); font: 12px var(--mono); color: var(--soft); }
+
+@media (max-width: 860px) {
+  .stats { grid-template-columns: 1fr 1fr; }
+  .stat { border-left: 0; border-top: 1px solid var(--rule); }
+  .stat:nth-child(-n+2) { border-top: 0; }
+  .stat:nth-child(even) { border-left: 1px solid var(--rule); }
+  .cards, .cards.two { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .wrap { padding: 32px 16px 48px; }
+  h2 { font-size: 27px; margin-top: 56px; }
+  .lede { font-size: 17px; }
+}
+@media print {
+  body { background: #fff; }
+  .diagram-container { overflow: visible; }
+  .diagram-container svg { min-width: 0 !important; }
+  h2, figure, .card, tr { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<p class="eyebrow">Technical proposal · Edge traffic control</p>
+<h1>A self-driving waiting room at the CDN edge</h1>
+<p class="lede">A design for keeping an online store responsive during flash sales: a tiny gate decides each request at the CDN edge in about a millisecond, a feedback controller watches the real site every five seconds, and operators steer it from a console without touching code.</p>
+
+<section class="stats" aria-label="Key figures">
+  <div class="stat"><div class="v accent">5 s</div><div class="k">Detection interval</div></div>
+  <div class="stat"><div class="v">0</div><div class="k">Origin calls per waiting visitor</div></div>
+  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Entire edge decision logic</div></div>
+  <div class="stat"><div class="v">264</div><div class="k">Automated tests</div></div>
+  <div class="stat"><div class="v">≈ $23</div><div class="k">Fixed cost / month, first site</div></div>
+</section>
+
+<h2 id="problem"><span class="n">01</span>The problem</h2>
+<p>When a sale opens, thousands of visitors arrive within seconds. The origin (load balancer, containers, PHP workers, database) has a hard throughput ceiling. Past that ceiling every visitor gets slower at once, health checks fail, containers get replaced while under load, and checkouts break for the people who were already buying.</p>
+<p>Autoscaling alone does not fix this: new capacity takes minutes, the spike takes seconds. Metric-driven protection is also too late. In a load test on a staging stack, one container saturated at roughly <b>16 requests per second</b>; CPU sat at 100% for about two minutes and p95 latency reached <b>5.2 s</b> before a CloudWatch-based rule could react, because those metrics arrive one to three minutes late.</p>
+<p class="callout">The waiting room has to act on what a visitor feels right now, not on what a dashboard reports a few minutes later.</p>
+
+<h2 id="goals"><span class="n">02</span>Design goals</h2>
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>Never take the store down</h3><p>If the gate cannot read its own settings, it lets traffic through. Losing the waiting room is a smaller failure than losing the store.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Zero origin cost while waiting</h3><p>The decision and the waiting page live entirely at the edge. A held visitor costs the origin nothing.</p></div>
+  <div class="card"><h3><span class="dot"></span>Fair, first come first served</h3><p>Order is set by when a visitor started waiting. Refreshing or opening more tabs does not move anyone up.</p></div>
+</div>
+<div class="cards two">
+  <div class="card"><h3><span class="dot ink"></span>Nobody inside gets kicked out</h3><p>Holding back only applies to new arrivals. Shoppers with a ticket keep browsing and paying, and payment-provider callbacks always pass.</p></div>
+  <div class="card"><h3><span class="dot"></span>Operable by non-engineers</h3><p>The normal state is automatic. Day-to-day settings are changed from a console, with every change audited.</p></div>
+</div>
+
+<h2 id="architecture"><span class="n">03</span>Architecture</h2>
+<p class="sub">Two planes: a stateless <b>data plane</b> at the edge that only reads, and a <b>control plane</b> that measures, decides and publishes. They talk through a replicated edge key-value store, never through a request-time call.</p>
+<figure>
+<p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
+<div class="diagram-container">
+<svg viewBox="0 0 1060 580" style="min-width:1060px" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Edge waiting room architecture</title>
+  <desc id="arch-desc">Visitors reach an edge gate that reads policy from an edge key-value store and forwards admitted requests to the store origin; a controller probes the origin, reads CloudWatch metrics, keeps state in DynamoDB, publishes policy to the edge store and raises capacity, while operators send commands through an MFA-protected console.</desc>
+  <defs>
+    <marker id="a-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="a-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+    <marker id="a-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+  <!-- arrows first -->
+  <line x1="200" y1="128" x2="278" y2="128" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="221" y="108" width="36" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="239" y="117" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HTTPS</text>
+
+  <line x1="480" y1="128" x2="598" y2="128" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#a-arrow-accent)"/>
+  <rect x="512" y="108" width="54" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="539" y="117" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ADMITTED</text>
+
+  <line x1="380" y1="256" x2="380" y2="170" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="388" y="200" width="80" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="392" y="209" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">POLICY · KEYS</text>
+
+  <line x1="600" y1="288" x2="482" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="517" y="268" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="541" y="277" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PUBLISH</text>
+
+  <line x1="660" y1="256" x2="660" y2="162" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#a-arrow-link)"/>
+  <rect x="596" y="200" width="56" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="648" y="209" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end" letter-spacing="0.06em">PROBE 5 S</text>
+
+  <line x1="740" y1="256" x2="740" y2="162" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a-arrow)"/>
+  <rect x="748" y="200" width="56" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="752" y="209" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">SCALE OUT</text>
+
+  <line x1="880" y1="288" x2="802" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="817" y="268" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="841" y="277" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">METRICS</text>
+
+  <path d="M 800 128 L 948 128 Q 956 128 956 136 L 956 254" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a-arrow)"/>
+  <rect x="964" y="184" width="60" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="968" y="193" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">TELEMETRY</text>
+
+  <line x1="700" y1="322" x2="700" y2="414" stroke="#4f5d75" stroke-width="1.2" marker-start="url(#a-arrow)" marker-end="url(#a-arrow)"/>
+  <rect x="708" y="360" width="68" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="712" y="369" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">STATE · CAS</text>
+
+  <line x1="200" y1="448" x2="278" y2="448" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="227" y="428" width="24" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="239" y="437" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MFA</text>
+
+  <line x1="480" y1="448" x2="598" y2="448" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#a-arrow)"/>
+  <rect x="512" y="428" width="54" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="539" y="437" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">COMMANDS</text>
+
+  <!-- nodes -->
+  <g>
+    <rect x="40" y="96" width="160" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="40" y="96" width="160" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
+    <rect x="48" y="102" width="32" height="12" rx="2" fill="none" stroke="rgba(122,131,153,0.5)" stroke-width="0.8"/>
+    <text x="64" y="111" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+    <text x="120" y="132" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Visitors</text>
+    <text x="120" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">browser · app</text>
+  </g>
+  <g>
+    <rect x="280" y="88" width="200" height="80" rx="6" fill="#f5f5f5"/>
+    <rect x="280" y="88" width="200" height="80" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
+    <rect x="288" y="94" width="32" height="12" rx="2" fill="none" stroke="rgba(235,108,54,0.5)" stroke-width="0.8"/>
+    <text x="304" y="103" fill="#eb6c36" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+    <text x="380" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Edge gate</text>
+    <text x="380" y="140" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">CloudFront Function</text>
+    <text x="380" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">&lt;10 KB · no origin call</text>
+  </g>
+  <g>
+    <rect x="600" y="96" width="200" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="600" y="96" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+    <rect x="608" y="102" width="28" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.4)" stroke-width="0.8"/>
+    <text x="622" y="111" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
+    <text x="700" y="132" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Store origin</text>
+    <text x="700" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ALB · ECS service</text>
+  </g>
+  <g>
+    <rect x="280" y="256" width="200" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="280" y="256" width="200" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+    <rect x="288" y="262" width="24" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.5)" stroke-width="0.8"/>
+    <text x="300" y="271" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">KV</text>
+    <text x="380" y="292" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Edge key-value store</text>
+    <text x="380" y="308" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">policy · queue · whitelist</text>
+  </g>
+  <g>
+    <rect x="600" y="256" width="200" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="600" y="256" width="200" height="64" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
+    <rect x="608" y="262" width="24" height="12" rx="2" fill="none" stroke="rgba(235,108,54,0.5)" stroke-width="0.8"/>
+    <text x="620" y="271" fill="#eb6c36" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FN</text>
+    <text x="700" y="292" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Controller</text>
+    <text x="700" y="308" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Lambda · single writer</text>
+  </g>
+  <g>
+    <rect x="880" y="256" width="152" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="880" y="256" width="152" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+    <rect x="888" y="262" width="28" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.3)" stroke-width="0.8"/>
+    <text x="902" y="271" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AWS</text>
+    <text x="956" y="292" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">CloudWatch</text>
+    <text x="956" y="308" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">CPU · memory · p95</text>
+  </g>
+  <g>
+    <rect x="40" y="416" width="160" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="40" y="416" width="160" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399" stroke-width="1"/>
+    <rect x="48" y="422" width="32" height="12" rx="2" fill="none" stroke="rgba(122,131,153,0.5)" stroke-width="0.8"/>
+    <text x="64" y="431" fill="#7a8399" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">USER</text>
+    <text x="120" y="452" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Operators</text>
+    <text x="120" y="468" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">allowlisted networks</text>
+  </g>
+  <g>
+    <rect x="280" y="416" width="200" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="280" y="416" width="200" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+    <rect x="288" y="422" width="24" height="12" rx="2" fill="none" stroke="rgba(45,49,66,0.4)" stroke-width="0.8"/>
+    <text x="300" y="431" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+    <text x="380" y="452" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Ops console</text>
+    <text x="380" y="468" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Cognito · HTTP API · WAF</text>
+  </g>
+  <g>
+    <rect x="600" y="416" width="200" height="64" rx="6" fill="#f5f5f5"/>
+    <rect x="600" y="416" width="200" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+    <rect x="608" y="422" width="24" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.5)" stroke-width="0.8"/>
+    <text x="620" y="431" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+    <text x="700" y="452" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Control state</text>
+    <text x="700" y="468" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">DynamoDB · commands log</text>
+  </g>
+
+  <!-- legend strip -->
+  <line x1="40" y1="516" x2="1020" y2="516" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+  <text x="40" y="540" fill="#2d3142" font-size="8" font-weight="500" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+  <rect x="104" y="531" width="14" height="10" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36"/>
+  <text x="124" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Core of this design</text>
+  <rect x="232" y="531" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142"/>
+  <text x="252" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Service</text>
+  <rect x="304" y="531" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75"/>
+  <text x="324" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">State store</text>
+  <rect x="392" y="531" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#7a8399"/>
+  <text x="412" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">People</text>
+  <rect x="460" y="531" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)"/>
+  <text x="480" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Managed service</text>
+  <line x1="584" y1="536" x2="604" y2="536" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#a-arrow-accent)"/>
+  <text x="612" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Admitted traffic</text>
+  <line x1="704" y1="536" x2="724" y2="536" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#a-arrow-link)"/>
+  <text x="732" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Signed probe</text>
+  <line x1="812" y1="536" x2="832" y2="536" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#a-arrow)"/>
+  <text x="840" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Async / side effect</text>
+</svg>
+</div>
+<figcaption>The gate never waits on the control plane: it reads a replicated edge store, so a controller outage freezes the last decision instead of blocking traffic.</figcaption>
+</figure>
+
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request. It verifies signed cookies with HMAC-SHA256 and constant-time comparison, applies the policy, and renders the waiting page itself. The whole program fits the platform's 10 KB limit, and the build fails if it ever grows past it.</p></div>
+  <div class="card"><h3><span class="dot accent"></span>Controller</h3><p>A Lambda function with reserved concurrency of one, so there is exactly one writer. Scheduled every minute, it stays up for about 55 seconds and probes the site every 5 seconds. A CloudWatch alarm can also wake it straight away.</p></div>
+  <div class="card"><h3><span class="dot"></span>State</h3><p>DynamoDB with point-in-time recovery holds the control item and an append-only command log. Every write is a compare-and-set on a revision number, so no two decisions can overwrite each other.</p></div>
+</div>
+
+<div class="card"><h3><span class="dot ink"></span>Integration contract with the origin</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). The origin copies it into a <code>Secure</code>, <code>HttpOnly</code> cookie. On the store this is one small middleware. Nothing else in the application changes: no queue logic, no database tables, no extra calls.</p></div>
+
+<h2 id="request-path"><span class="n">04</span>The request path</h2>
+<p class="sub">Every viewer request runs through these checks in order. The first one that matches decides the request.</p>
+<figure>
+<p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
+<div class="diagram-container">
+<svg viewBox="0 0 1040 680" style="min-width:1040px" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-title flow-desc">
+  <title id="flow-title">Edge gate decision path</title>
+  <desc id="flow-desc">Six ordered checks: unreadable settings, a valid ticket, a fully open door, a whitelisted route, or a visitor whose turn has come forward the request to the origin; non-page requests get a retry-later answer; everyone else sees the waiting page served at the edge.</desc>
+  <defs>
+    <marker id="f-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="f-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+  <!-- spine -->
+  <g stroke="#4f5d75" stroke-width="1.2">
+    <line x1="460" y1="108" x2="460" y2="130" marker-end="url(#f-arrow)"/>
+    <line x1="460" y1="188" x2="460" y2="210" marker-end="url(#f-arrow)"/>
+    <line x1="460" y1="268" x2="460" y2="290" marker-end="url(#f-arrow)"/>
+    <line x1="460" y1="348" x2="460" y2="370" marker-end="url(#f-arrow)"/>
+    <line x1="460" y1="428" x2="460" y2="450" marker-end="url(#f-arrow)"/>
+  </g>
+  <line x1="460" y1="508" x2="460" y2="538" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#f-arrow-accent)"/>
+  <g font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em" fill="#4f5d75">
+    <rect x="468" y="113" width="26" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="122">YES</text>
+    <rect x="468" y="193" width="22" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="202">NO</text>
+    <rect x="468" y="273" width="22" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="282">NO</text>
+    <rect x="468" y="353" width="22" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="362">NO</text>
+    <rect x="468" y="433" width="26" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="442">YES</text>
+    <rect x="468" y="517" width="22" height="12" rx="2" fill="#f5f5f5"/><text x="472" y="526">NO</text>
+  </g>
+
+  <!-- branches to origin -->
+  <g stroke="#4f5d75" stroke-width="1.2">
+    <line x1="620" y1="80" x2="738" y2="80" marker-end="url(#f-arrow)"/>
+    <line x1="620" y1="160" x2="738" y2="160" marker-end="url(#f-arrow)"/>
+    <line x1="620" y1="240" x2="738" y2="240" marker-end="url(#f-arrow)"/>
+    <line x1="620" y1="320" x2="738" y2="320" marker-end="url(#f-arrow)"/>
+    <line x1="620" y1="480" x2="738" y2="480" marker-end="url(#f-arrow)"/>
+    <line x1="300" y1="400" x2="242" y2="400" marker-end="url(#f-arrow)"/>
+  </g>
+  <g font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em" fill="#4f5d75" text-anchor="middle">
+    <rect x="636" y="60" width="86" height="12" rx="2" fill="#f5f5f5"/><text x="679" y="69">NO · FAIL OPEN</text>
+    <rect x="644" y="140" width="70" height="12" rx="2" fill="#f5f5f5"/><text x="679" y="149">YES · RENEW</text>
+    <rect x="666" y="220" width="26" height="12" rx="2" fill="#f5f5f5"/><text x="679" y="229">YES</text>
+    <rect x="666" y="300" width="26" height="12" rx="2" fill="#f5f5f5"/><text x="679" y="309">YES</text>
+    <rect x="666" y="460" width="26" height="12" rx="2" fill="#f5f5f5"/><text x="679" y="469">YES</text>
+    <rect x="260" y="380" width="22" height="12" rx="2" fill="#f5f5f5"/><text x="271" y="389">NO</text>
+  </g>
+
+  <!-- checks -->
+  <g font-family="'Geist', sans-serif">
+    <rect x="300" y="52" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="76" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Can the gate read its settings?</text>
+    <text x="460" y="92" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">policy + signing keys from the edge store</text>
+
+    <rect x="300" y="132" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="156" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Valid signed ticket?</text>
+    <text x="460" y="172" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">HMAC · key id · expiry · 3 h hard cap</text>
+
+    <rect x="300" y="212" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="236" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Door fully open?</text>
+    <text x="460" y="252" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">admission share p = 100%</text>
+
+    <rect x="300" y="292" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="316" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Whitelisted route?</text>
+    <text x="460" y="332" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">METHOD /path · *  {a|b}  **</text>
+
+    <rect x="300" y="372" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Top-level page load?</text>
+    <text x="460" y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">GET · navigate, else Accept: text/html</text>
+
+    <rect x="300" y="452" width="320" height="56" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="460" y="476" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Has this visitor's turn come?</text>
+    <text x="460" y="492" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">wait-start second within serving window</text>
+  </g>
+
+  <!-- outcomes -->
+  <g font-family="'Geist', sans-serif">
+    <rect x="740" y="52" width="260" height="456" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75"/>
+    <rect x="748" y="58" width="44" height="12" rx="2" fill="none" stroke="rgba(79,93,117,0.5)" stroke-width="0.8"/>
+    <text x="770" y="67" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ORIGIN</text>
+    <text x="870" y="272" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Forward to the store</text>
+    <text x="870" y="290" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">GET receives a fresh or renewed</text>
+    <text x="870" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ticket; origin sets it as a cookie</text>
+
+    <rect x="40" y="372" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#7a8399"/>
+    <text x="140" y="396" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Retry later</text>
+    <text x="140" y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">503 · Retry-After 15–30 s</text>
+
+    <rect x="300" y="540" width="320" height="64" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
+    <text x="460" y="566" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Waiting page, served by the edge</text>
+    <text x="460" y="584" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">signed queue cookie keeps the place · auto-retry</text>
+  </g>
+
+  <!-- legend -->
+  <line x1="40" y1="632" x2="1000" y2="632" stroke="rgba(45,49,66,0.12)"/>
+  <text x="40" y="656" fill="#2d3142" font-size="8" font-weight="500" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+  <rect x="104" y="647" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142"/>
+  <text x="124" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Check at the edge</text>
+  <rect x="232" y="647" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75"/>
+  <text x="252" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Reaches the origin</text>
+  <rect x="364" y="647" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#7a8399"/>
+  <text x="384" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Short edge answer</text>
+  <rect x="496" y="647" width="14" height="10" rx="2" fill="rgba(235,108,54,0.08)" stroke="#eb6c36"/>
+  <text x="516" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Held at the edge</text>
+</svg>
+</div>
+<figcaption>Order matters: ticket holders are checked before anything that depends on load, so people already shopping never notice a closing door.</figcaption>
+</figure>
+<ul>
+  <li><b>Static files skip the gate.</b> Images, scripts, styles and fonts are routed by separate CDN cache behaviors with no function attached. They cost nothing to check and can never become a "return to" target.</li>
+  <li><b>Spoofing is closed off.</b> The gate deletes any client-supplied <code>x-waiting-room-*</code> header and forwarded-for headers before deciding. The origin accepts traffic only through the CDN, which proves itself with a secret header.</li>
+  <li><b>The controller's probe goes past the gate.</b> Each probe carries a signature valid for 30 seconds, only for GET on the probe path. This way the controller measures the real origin even while the door is closed.</li>
+  <li><b>Old browsers and in-app web views still get the waiting page.</b> When <code>Sec-Fetch-Mode</code> is missing, the gate treats a GET that accepts <code>text/html</code> as a page load. API calls get a small JSON answer (<code>waiting_room: true</code>) that the front end can show, never a blank page.</li>
+  <li><b>Retries are jittered.</b> <code>Retry-After</code> is randomised between 15 and 30 seconds, so a crowd that was turned away does not come back as one synchronised wave.</li>
+</ul>
+
+<h2 id="control-loop"><span class="n">05</span>The control loop</h2>
+<p class="sub">The door has a single number: the share of new visitors admitted, <code>p</code>. The controller moves it with a simple, conservative state machine.</p>
+<figure>
+<p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
+<div class="diagram-container">
+<svg viewBox="0 0 1000 460" style="min-width:1000px" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="state-title state-desc">
+  <title id="state-title">Door state machine</title>
+  <desc id="state-desc">The door is open until two slow probes close it to new visitors; after a healthy streak it reopens at five percent and doubles each step until fully open, closing again if the site slows down.</desc>
+  <defs>
+    <marker id="s-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="s-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#eb6c36"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+  <line x1="300" y1="104" x2="698" y2="104" stroke="#eb6c36" stroke-width="1.4" marker-end="url(#s-arrow-accent)"/>
+  <rect x="460" y="84" width="80" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="500" y="93" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">2 SLOW PROBES</text>
+
+  <path d="M 540 280 L 540 144 Q 540 136 548 136 L 698 136" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#s-arrow)"/>
+  <rect x="548" y="200" width="64" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="552" y="209" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">SLOW AGAIN</text>
+
+  <path d="M 820 160 L 820 312 Q 820 320 812 320 L 622 320" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#s-arrow)"/>
+  <rect x="828" y="226" width="82" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="832" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.06em">HEALTHY STREAK</text>
+
+  <path d="M 380 320 L 188 320 Q 180 320 180 312 L 180 162" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#s-arrow)"/>
+  <rect x="124" y="226" width="48" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="168" y="235" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="end" letter-spacing="0.06em">AT 100%</text>
+
+  <path d="M 480 360 L 480 388 Q 480 396 488 396 L 552 396 Q 560 396 560 388 L 560 362" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#s-arrow)"/>
+  <rect x="484" y="404" width="72" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="520" y="413" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">× 2 PER STEP</text>
+
+  <g font-family="'Geist', sans-serif">
+    <rect x="60" y="80" width="240" height="80" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="180" y="116" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Open</text>
+    <text x="180" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">p = 100% · nobody waits</text>
+
+    <rect x="700" y="80" width="240" height="80" rx="6" fill="rgba(235,108,54,0.08)" stroke="#eb6c36" stroke-width="1.2"/>
+    <text x="820" y="116" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Closed to new visitors</text>
+    <text x="820" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">p = 0 · min capacity raised</text>
+
+    <rect x="380" y="280" width="240" height="80" rx="6" fill="#ffffff" stroke="#2d3142"/>
+    <text x="500" y="316" fill="#2d3142" font-size="12" font-weight="600" text-anchor="middle">Reopening</text>
+    <text x="500" y="334" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">5% → 10% → 20% … · oldest first</text>
+  </g>
+  <text x="60" y="436" fill="#4f5d75" font-size="15" font-style="italic" font-family="'Instrument Serif', serif">An unclear probe answer, neither fast nor slow, freezes the door where it is.</text>
+</svg>
+</div>
+<figcaption>Closing is quick and reopening is slow on purpose. The cost of closing too late is an outage; the cost of reopening too slowly is a short wait.</figcaption>
+</figure>
+
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>Detect in seconds</h3><p>Every 5 seconds the controller fetches a chosen page through the CDN, as a visitor would, and times it up to the response headers. Two slow answers in a row close the door. Gateway errors (502, 503, 504) and timeouts count as slow.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Metrics as the backstop</h3><p>CloudWatch CPU, memory and p95 latency close the door only when the probe has no fresh data. When the probe is alive, it alone decides, because it measures what visitors actually wait for.</p></div>
+  <div class="card"><h3><span class="dot"></span>Reopen at the right pace</h3><p>The reopen pace comes from the median of the last six probes. With headroom, small steps happen every ~35 s. Large steps wait ~65 s, long enough for the extra load to show up in the probes. Under pressure the pace falls back to a slower default.</p></div>
+</div>
+
+<h3>One writer, even with alarms</h3>
+<p>The controller runs with a concurrency of one. An alarm that fires while a scheduled run is still probing gets throttled, and that is harmless: the running loop is already probing every 5 seconds and closes the door itself. The alarm only matters when no run is active, and then it starts one right away. Every write is also guarded by the revision number, so even an overlap could not apply two decisions.</p>
+
+<h3>Why server errors do not close the door</h3>
+<p>A burst of 5xx usually comes from a bug, a bad deploy or a broken dependency, not from too many visitors. Closing the door would turn away healthy traffic and fix nothing. So errors raise an alert to people, while only <em>slowness</em> moves the door. Probe answers other than 200 that are neither gateway errors nor timeouts are classed as <b>neutral</b>: the door neither closes nor opens, the healthy streak resets after 15 s, and operators are told if it lasts a minute.</p>
+
+<h3>Scale on close</h3>
+<p>When the door closes, the controller also raises the service's minimum task count, so capacity starts growing at the same moment admissions stop. That floor is released only after the door is fully open again and the edge has confirmed the new policy. If someone changes capacity by hand in the meantime, the controller sees the drift and steps aside instead of fighting them.</p>
+
+<h2 id="tickets"><span class="n">06</span>Tickets and fair order</h2>
+<p>Admission is a signed cookie, so the gate stays stateless and can be checked at any edge location in microseconds:</p>
+<pre>p2.&lt;born&gt;.&lt;issued&gt;.&lt;expires&gt;.&lt;key-id&gt;.&lt;HMAC-SHA256, base64url&gt;</pre>
+<ul>
+  <li><b>Renewal by activity.</b> A GET renews the ticket once a fifth of its life has passed. The <code>born</code> field never changes, so one admission lasts at most three hours however active the visitor is.</li>
+  <li><b>Separate MAC domains.</b> The queue cookie uses the same format with a different MAC prefix, so a queue cookie can never be presented as an admission ticket.</li>
+  <li><b>Key rotation.</b> Each cookie names its key id. New keys sign, old keys keep verifying until they are retired, and nobody is logged out.</li>
+  <li><b>Lowering the ticket length never ejects anyone.</b> Caps are fixed in the gate, not derived from the current setting.</li>
+</ul>
+<p><b>First come, first served without a central queue.</b> A held visitor's queue cookie records the second they started waiting. While reopening, the controller publishes a <code>revision.from.until</code> window. The gate admits a visitor once their start second falls inside the window. This gives strict arrival order with no per-visitor state anywhere, and no extra writes as the crowd grows.</p>
+<p><b>How <code>p</code> becomes a window.</b> The edge cannot count people, so <code>p</code> is applied to <em>seconds of the waiting line</em>, not to heads. Each step up moves <code>until</code> forward by the smaller of two amounts, and never past the present:</p>
+<pre>step = min( 10 s × p / 5% ,  p × (now − until) )</pre>
+<ul>
+  <li>The first term limits each step: 10 seconds of arrivals at 5%, 20 at 10%, and so on. A crowd that arrived in a single second goes in together.</li>
+  <li>The second term ties the step to how much of the line is still waiting. A short line is never over-released.</li>
+  <li>On a close from fully open, <code>until</code> starts about 35 s ahead, the time a new policy takes to reach every edge location. Visitors in those seconds were still walking in, so the first real step reaches people who actually waited.</li>
+</ul>
+<p>Because arrivals are uneven, 5% of the line's <em>seconds</em> is not exactly 5% of its <em>people</em>. That gap is accepted on purpose. The loop measures the origin every 5 seconds and pauses or closes if a step lets in more than it can take, so the probe, not the arithmetic, sets the final pace. Exact head counts would need a write per admission, which is the next release (section 12).</p>
+
+<h2 id="operations"><span class="n">07</span>Operations</h2>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:24%"><col></colgroup>
+  <thead><tr><th scope="col">Console setting</th><th scope="col">What it does</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Whitelist</th><td>Routes that always pass, such as payment callbacks, written as <code>METHOD /path</code> with <code>*</code> (one segment), <code>{a|b}</code> (one of) and a trailing <code>**</code> (everything below). This is the only bypass mechanism: no secret links, no bypass tokens.</td></tr>
+    <tr><th scope="row">Ticket length</th><td>5 to 120 minutes, 30 by default. It sets how long an inactive visitor keeps their place inside.</td></tr>
+    <tr><th scope="row">Probe page</th><td>Chosen from a vetted list, each page with its own "slow" threshold. A heavier page reacts earlier. Probe samples from a different page are discarded, so a change never mixes measurements.</td></tr>
+    <tr><th scope="row">Special actions</th><td>"Close now" and "Back to automatic", kept apart from the normal view for incidents. "Close now" holds until someone returns to automatic; temporary overrides such as a partial opening expire on their own (15 minutes by default).</td></tr>
+  </tbody>
+</table>
+</div>
+<p><b>Changes are commands, not direct writes.</b> The console appends a command. The controller validates it, applies it in a DynamoDB transaction guarded by the revision number, publishes it to the edge, and records the outcome: <code>APPLIED</code>, <code>SUPERSEDED</code>, <code>REJECTED</code> with a reason, or <code>EXPIRED</code> after five minutes. Every command stores who issued it, taken from the identity token and never from the request body.</p>
+
+<h2 id="security"><span class="n">08</span>Security model</h2>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:32%"><col></colgroup>
+  <thead><tr><th scope="col">Threat</th><th scope="col">Control</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Forged or edited tickets</th><td>HMAC-SHA256 over the full ticket, constant-time comparison, strict format parsing, length limits, 5 s clock-skew tolerance.</td></tr>
+    <tr><th scope="row">Skipping the gate</th><td>The origin only accepts requests carrying the CDN's secret header. Client copies of internal headers are stripped at the edge.</td></tr>
+    <tr><th scope="row">Path tricks against the whitelist</th><td>Paths are canonicalised (decoding repeated at most a few times, dot segments resolved, encoded slashes and control characters rejected) before matching.</td></tr>
+    <tr><th scope="row">Open redirect from the waiting page</th><td>The return target must be a same-site path, and is reset to <code>/</code> if it is whitelisted, which would otherwise loop.</td></tr>
+    <tr><th scope="row">Console takeover</th><td>Cognito with MFA, WAF IP allowlist, a secret header between CDN and API, rate limiting, strict input enums and field whitelists.</td></tr>
+    <tr><th scope="row">One site affecting another</th><td>The console reaches each site through its own narrowly scoped IAM role, assumed per site and per user. Caches are kept per site.</td></tr>
+    <tr><th scope="row">Forged command history</th><td>A final status without the controller's result fields is shown as <code>UNVERIFIED</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="decisions"><span class="n">09</span>Key engineering decisions</h2>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:22%"><col style="width:26%"><col></colgroup>
+  <thead><tr><th scope="col">Decision</th><th scope="col">Rejected alternative</th><th scope="col">Reason</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">CloudFront Function + KV store</th><td>Lambda@Edge or an origin middleware</td><td>Sub-millisecond, priced per million, no cold starts. Waiting visitors never reach a server. The 10 KB limit forces the logic to stay small enough to review line by line.</td></tr>
+    <tr><th scope="row">Active probe every 5 s</th><td>Alarms on metrics alone</td><td>Metrics lag one to three minutes, which load testing showed is long enough to saturate the origin. The probe sees what a visitor sees.</td></tr>
+    <tr><th scope="row">Slowness closes, errors alert</th><td>Close on 5xx rate</td><td>Errors are usually not caused by load, so closing on them turns away healthy traffic. Neutral answers freeze the door instead of guessing.</td></tr>
+    <tr><th scope="row">Arrival-time window</th><td>Random lottery or a central queue</td><td>The lottery is unfair to people who arrived early. A central queue adds state and writes per visitor. The window gives strict order with constant cost.</td></tr>
+    <tr><th scope="row">Fail open</th><td>Fail closed</td><td>The waiting room is a guard, not a dependency. A configuration outage must not become a store outage.</td></tr>
+    <tr><th scope="row">Command log with CAS</th><td>Console writes policy directly</td><td>One writer, ordered changes, a reason for every rejection and a full audit trail. Two operators can never silently overwrite each other.</td></tr>
+    <tr><th scope="row">Doubling from 5%</th><td>Fixed ramp or instant reopen</td><td>Geometric steps reach full capacity in a handful of steps, while each step is small enough to read in the probes before the next one.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="verification"><span class="n">10</span>How it is verified</h2>
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>264 automated tests</h3><p>All passing. They cover token parsing edge cases, every gate branch, controller transitions, command validation, infrastructure assertions on the synthesized templates, and the console API's refusal paths.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Local end-to-end</h3><p>The real gate code, the real controller on its real cadence, DynamoDB Local with real transactions, and the real console API, driven through a full close, queue and reopen scenario.</p></div>
+  <div class="card"><h3><span class="dot"></span>Load and review</h3><p>A burst simulator plays hundreds of browser-like visitors arriving within seconds, honouring <code>Retry-After</code>. Each change also goes through independent adversarial security and correctness reviews.</p></div>
+</div>
+<p>One concrete result: tuning the reopen pace from probe medians cut the simulated median wait in a burst scenario from <b>474 s to 324 s</b> (about 32% shorter), while still keeping the origin within its limits.</p>
+
+<h2 id="cost"><span class="n">11</span>Running cost</h2>
+<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo), taken from the AWS Price List API, before tax and free tier. All figures are estimates.</p>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
+  <thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" class="num">USD / month</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Controller (Lambda, Arm, 256 MB)</th><td>Up ~55 s of every minute so it can probe every 5 s: ≈ 602,000 GB-s at $0.0000133 per GB-s</td><td class="num">≈ 8.05</td></tr>
+    <tr><th scope="row">CloudWatch</th><td>9 alarms (≈ 13 metric units at $0.10), 3 custom metrics at $0.30, up to ≈ 350,000 metric reads at $0.01 per 1,000</td><td class="num">≈ 5.70</td></tr>
+    <tr><th scope="row">Secrets Manager</th><td>2 secrets at $0.40 (signing keys, origin header)</td><td class="num">0.80</td></tr>
+    <tr><th scope="row">DynamoDB on demand</th><td>Control reads every 5 s and writes every ~15 s, at $0.1425 / $0.715 per million units; PITR on a tiny table</td><td class="num">≈ 0.50</td></tr>
+    <tr><th scope="row">Logs and edge store updates</th><td>Controller logs at $0.76 per GB; hourly audit and policy publishes</td><td class="num">≈ 1.40</td></tr>
+    <tr><th scope="row">Ops console (shared by all sites)</th><td>WAF web ACL $5 + 1 rule $1, 1 secret, HTTP API at $1 per million, Cognito at $0.015 per active user</td><td class="num">≈ 6.50</td></tr>
+    <tr class="total"><th scope="row">Fixed total, first site</th><td>Each additional site adds roughly $16.5, plus $1 per rule added to an existing WAF web ACL</td><td class="num">≈ 23</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
+  <thead><tr><th scope="col">Usage-based</th><th scope="col">Basis</th><th scope="col" class="num">USD</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Gate decisions</th><td>Per million viewer requests: function executions at $0.10 per million (first 2 million free) plus 2–3 edge store reads each</td><td class="num">≈ 0.20 / M</td></tr>
+    <tr><th scope="row">A crowd waiting</th><td>10,000 people held for one hour reload every 15–30 s, about 1.6 million edge responses, including CDN request fees</td><td class="num">≈ 3–5</td></tr>
+    <tr><th scope="row">Scale on close</th><td>Per extra host (e.g. m5a.large at $0.112 per hour), only while the door is closed</td><td class="num">0.11 / h</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">CDN request and transfer fees for normal traffic apply if the site is not already behind CloudFront. CDN access logs or real-time logs turned on during a sale are billed separately. The controller's always-on probe loop is the largest fixed line. That is a deliberate trade: about $8 a month buys detection in seconds instead of minutes.</p>
+
+<h2 id="limits"><span class="n">12</span>Limits and next steps</h2>
+<ul>
+  <li><b>Admission by target occupancy.</b> The first release decides only from health signals. The next step admits by a target number of active visitors, estimated from ticket issuance, so a sale can be paced before the origin even feels it.</li>
+  <li><b>Arrival order has one-second resolution.</b> Visitors who started waiting in the same second are released together. That is fair enough for people, and keeps the window tiny.</li>
+  <li><b>Probe choice matters.</b> A page that is too light reacts late. This is why the probe page is chosen from a vetted list per site, each with its own threshold.</li>
+  <li><b>Tickets are bearer tokens.</b> Tickets and queue cookies are not bound to an IP address or device, so a group could copy one early queue cookie into many browsers. This is accepted to keep the gate stateless and friendly to mobile networks, where IP addresses change. Every copy still carries the same expiry and the 3-hour cap. Where it matters, rate-based WAF rules or bot management sit in front of the gate.</li>
+  <li><b>Multi-site onboarding.</b> A new site is added from a per-site contract plus an automated readiness check (WAF rules, origin header, probe page content type), before the console can control it.</li>
+</ul>
+
+<footer>Edge waiting room · technical proposal · © 2026 Huy Văn · CC BY 4.0</footer>
+</main>
+</body>
+</html>
