@@ -545,7 +545,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <div class="cards">
   <div class="card"><h3><span class="dot accent"></span>264 automated tests</h3><p>All passing. They cover token parsing edge cases, every gate branch, controller transitions, command validation, infrastructure assertions on the synthesized templates, and the console API's refusal paths.</p></div>
   <div class="card"><h3><span class="dot ink"></span>Local end-to-end</h3><p>The real gate code, the real controller on its real cadence, DynamoDB Local with real transactions, and the real console API, driven through a full close, queue and reopen scenario.</p></div>
-  <div class="card"><h3><span class="dot"></span>Load and review</h3><p>A burst simulator plays hundreds of browser-like visitors arriving within seconds, honouring <code>Retry-After</code>. Each change also goes through independent adversarial security and correctness reviews.</p></div>
+  <div class="card"><h3><span class="dot"></span>Load and review</h3><p>A burst simulator plays hundreds of browser-like visitors arriving within seconds, honouring <code>Retry-After</code>. Each change also goes through adversarial security and correctness reviews.</p></div>
 </div>
 <p>One concrete result: tuning the reopen pace from probe medians cut the simulated median wait in a burst scenario from <b>474 s to 324 s</b> (about 32% shorter), while still keeping the origin within its limits.</p>
 

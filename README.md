@@ -15,7 +15,7 @@
 
 ---
 
-> This repository is the public write-up of a production system I designed and built for an e-commerce platform. It contains the architecture, the design reasoning and the cost model. Source code and customer details are not published.
+> This repository is the public write-up of a system I designed and built for an e-commerce platform, validated in a staging environment. It contains the architecture, the design reasoning and the cost model. Source code and customer details are not published.
 
 ## The problem
 
@@ -65,7 +65,7 @@ A tiny gate runs at the CDN edge on every request and only *reads* a policy. A s
 
 - **264 automated tests**, all passing: token parsing, every gate branch, controller transitions, command validation, assertions on the synthesized infrastructure templates, and the console API's refusal paths.
 - **Local end-to-end run** with the real gate, the real controller cadence, DynamoDB Local transactions and the real console API.
-- **Burst simulator** of browser-like visitors that honour `Retry-After`, plus independent security and correctness reviews on every change.
+- **Burst simulator** of browser-like visitors that honour `Retry-After`, plus security and correctness reviews on every change.
 
 ## Cost
 
