@@ -93,35 +93,32 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <main class="wrap">
 
 <p class="eyebrow">Technical proposal · Edge traffic control</p>
-<h1>A self-driving waiting room at the CDN edge</h1>
-<p class="lede">A design for keeping an online store responsive during flash sales: a tiny gate decides each request at the CDN edge in about a millisecond, a feedback controller watches the real site every five seconds, and operators steer it from a console without touching code.</p>
+<h1>An automated waiting room at the CDN edge</h1>
+<p class="lede">I designed and built this waiting room for an online store that sells in timed drops. A CloudFront Function decides every request at the edge in about a millisecond. A Lambda controller probes the store every five seconds and opens or closes the door. Operators change the day-to-day settings from a console, with no deploy.</p>
 
 <section class="stats" aria-label="Key figures">
-  <div class="stat"><div class="v accent">5 s</div><div class="k">Detection interval</div></div>
+  <div class="stat"><div class="v accent">5 s</div><div class="k">Probe interval</div></div>
   <div class="stat"><div class="v">0</div><div class="k">Origin calls per waiting visitor</div></div>
-  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Entire edge decision logic</div></div>
+  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Edge decision logic</div></div>
   <div class="stat"><div class="v">264</div><div class="k">Automated tests</div></div>
   <div class="stat"><div class="v">≈ $23</div><div class="k">Fixed cost / month, first site</div></div>
 </section>
 
 <h2 id="problem"><span class="n">01</span>The problem</h2>
-<p>When a sale opens, thousands of visitors arrive within seconds. The origin (load balancer, containers, PHP workers, database) has a hard throughput ceiling. Past that ceiling every visitor gets slower at once, health checks fail, containers get replaced while under load, and checkouts break for the people who were already buying.</p>
-<p>Autoscaling alone does not fix this: new capacity takes minutes, the spike takes seconds. Metric-driven protection is also too late. In a load test on a staging stack, one container saturated at roughly <b>16 requests per second</b>; CPU sat at 100% for about two minutes and p95 latency reached <b>5.2 s</b> before a CloudWatch-based rule could react, because those metrics arrive one to three minutes late.</p>
-<p class="callout">The waiting room has to act on what a visitor feels right now, not on what a dashboard reports a few minutes later.</p>
+<p>When a drop opens, thousands of people arrive within seconds. The store runs on a load balancer, a few containers of PHP workers and a database, and that stack has a hard ceiling. In a staging load test one container saturated at about <b>16 requests per second</b>. CPU stayed at 100% for roughly two minutes and p95 latency reached <b>5.2 s</b> before the first version of the waiting room closed the door.</p>
+<p>That first version decided from CloudWatch metrics, which arrive one to three minutes late. Autoscaling has the same delay problem from the other side: new containers take minutes to come up, and the spike is over in seconds. So the waiting room has to react to request latency measured right now.</p>
 
 <h2 id="goals"><span class="n">02</span>Design goals</h2>
-<div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>Never take the store down</h3><p>If the gate cannot read its own settings, it lets traffic through. Losing the waiting room is a smaller failure than losing the store.</p></div>
-  <div class="card"><h3><span class="dot ink"></span>Zero origin cost while waiting</h3><p>The decision and the waiting page live entirely at the edge. A held visitor costs the origin nothing.</p></div>
-  <div class="card"><h3><span class="dot"></span>Fair, first come first served</h3><p>Order is set by when a visitor started waiting. Refreshing or opening more tabs does not move anyone up.</p></div>
-</div>
-<div class="cards two">
-  <div class="card"><h3><span class="dot ink"></span>Nobody inside gets kicked out</h3><p>Holding back only applies to new arrivals. Shoppers with a ticket keep browsing and paying, and payment-provider callbacks always pass.</p></div>
-  <div class="card"><h3><span class="dot"></span>Operable by non-engineers</h3><p>The normal state is automatic. Day-to-day settings are changed from a console, with every change audited.</p></div>
-</div>
+<ul>
+  <li><b>Fail open.</b> If the gate cannot read its own settings, it lets traffic through.</li>
+  <li><b>Held visitors cost the origin nothing.</b> The gate decision and the waiting page both run at the edge.</li>
+  <li><b>First come, first served.</b> Order is set by the second a visitor started waiting. Refreshing or opening more tabs does not move anyone up.</li>
+  <li><b>People already inside keep shopping.</b> Holding back applies only to new arrivals, and payment-provider callbacks always pass.</li>
+  <li><b>Non-engineers can run it.</b> The normal state is automatic, and every manual change is recorded with the operator's name.</li>
+</ul>
 
 <h2 id="architecture"><span class="n">03</span>Architecture</h2>
-<p class="sub">Two planes: a stateless <b>data plane</b> at the edge that only reads, and a <b>control plane</b> that measures, decides and publishes. They talk through a replicated edge key-value store, never through a request-time call.</p>
+<p class="sub">The edge side only reads. A single controller measures the store and writes the policy. The two sides share a replicated edge key-value store, so a request never waits on a call to the controller.</p>
 <figure>
 <p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
 <div class="diagram-container">
@@ -276,16 +273,14 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="840" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Async / side effect</text>
 </svg>
 </div>
-<figcaption>The gate never waits on the control plane: it reads a replicated edge store, so a controller outage freezes the last decision instead of blocking traffic.</figcaption>
+<figcaption>If the controller stops, the gate keeps applying the last policy it read from the edge store, so traffic keeps flowing.</figcaption>
 </figure>
-
 <div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request. It verifies signed cookies with HMAC-SHA256 and constant-time comparison, applies the policy, and renders the waiting page itself. The whole program fits the platform's 10 KB limit, and the build fails if it ever grows past it.</p></div>
-  <div class="card"><h3><span class="dot accent"></span>Controller</h3><p>A Lambda function with reserved concurrency of one, so there is exactly one writer. Scheduled every minute, it stays up for about 55 seconds and probes the site every 5 seconds. A CloudWatch alarm can also wake it straight away.</p></div>
-  <div class="card"><h3><span class="dot"></span>State</h3><p>DynamoDB with point-in-time recovery holds the control item and an append-only command log. Every write is a compare-and-set on a revision number, so no two decisions can overwrite each other.</p></div>
+  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request. It checks HMAC-signed cookies with a constant-time compare, applies the policy and renders the waiting page itself. The platform allows 10 KB of code. The build minifies the gate and fails if the output passes 10,000 bytes; with every feature in it measures about 9,950.</p></div>
+  <div class="card"><h3><span class="dot accent"></span>Controller</h3><p>A Lambda function with reserved concurrency 1, so only one copy can write. A schedule starts it every minute. Each run probes the store every 5 seconds until its 55-second deadline. A CloudWatch alarm can also start a run right away.</p></div>
+  <div class="card"><h3><span class="dot"></span>State</h3><p>DynamoDB with point-in-time recovery holds one control item and an append-only command log. Every write is a compare-and-set on a revision number, so two decisions can never overwrite each other.</p></div>
 </div>
-
-<div class="card"><h3><span class="dot ink"></span>Integration contract with the origin</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). The origin copies it into a <code>Secure</code>, <code>HttpOnly</code> cookie. On the store this is one small middleware. Nothing else in the application changes: no queue logic, no database tables, no extra calls.</p></div>
+<div class="card"><h3><span class="dot ink"></span>What the store application has to change</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). A small Laravel middleware copies it into a <code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie on successful GET responses. That middleware is the whole integration. I also built a version where a viewer-response function sets the cookie at the edge, and it passed 7 of 7 local cases. I kept the middleware because the CloudFront docs do not say whether a viewer-response function sees a header that the viewer-request function added on the same request. My burst tests ran on the real staging distribution, but this check needs a second function attached there, so the middleware stays until I have run it.</p></div>
 
 <h2 id="request-path"><span class="n">04</span>The request path</h2>
 <p class="sub">Every viewer request runs through these checks in order. The first one that matches decides the request.</p>
@@ -395,18 +390,18 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="516" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Held at the edge</text>
 </svg>
 </div>
-<figcaption>Order matters: ticket holders are checked before anything that depends on load, so people already shopping never notice a closing door.</figcaption>
+<figcaption>Ticket holders are checked before anything that depends on load, so people already shopping are not affected when the door closes.</figcaption>
 </figure>
 <ul>
-  <li><b>Static files skip the gate.</b> Images, scripts, styles and fonts are routed by separate CDN cache behaviors with no function attached. They cost nothing to check and can never become a "return to" target.</li>
-  <li><b>Spoofing is closed off.</b> The gate deletes any client-supplied <code>x-waiting-room-*</code> header and forwarded-for headers before deciding. The origin accepts traffic only through the CDN, which proves itself with a secret header.</li>
-  <li><b>The controller's probe goes past the gate.</b> Each probe carries a signature valid for 30 seconds, only for GET on the probe path. This way the controller measures the real origin even while the door is closed.</li>
-  <li><b>Old browsers and in-app web views still get the waiting page.</b> When <code>Sec-Fetch-Mode</code> is missing, the gate treats a GET that accepts <code>text/html</code> as a page load. API calls get a small JSON answer (<code>waiting_room: true</code>) that the front end can show, never a blank page.</li>
-  <li><b>Retries are jittered.</b> <code>Retry-After</code> is randomised between 15 and 30 seconds, so a crowd that was turned away does not come back as one synchronised wave.</li>
+  <li><b>Static files skip the gate.</b> Images, scripts, styles and fonts go through separate CDN cache behaviors with no function attached.</li>
+  <li><b>Client copies of internal headers are dropped.</b> The gate deletes any <code>x-waiting-room-*</code> and forwarded-for headers before it decides anything. The origin accepts traffic only from the CDN, which proves itself with a secret header.</li>
+  <li><b>Old browsers and in-app web views still get the waiting page.</b> When <code>Sec-Fetch-Mode</code> is missing, a GET that accepts <code>text/html</code> counts as a page load. API calls get a small JSON answer (<code>waiting_room: true</code>) that the front end shows as a message.</li>
+  <li><b>Retries are spread out.</b> <code>Retry-After</code> is a random value between 15 and 30 seconds, so a crowd that was turned away comes back over a quarter of a minute instead of in one wave.</li>
+  <li><b>The probe reaches the origin while the door is closed.</b> The controller's request carries a signature that is valid for 30 seconds and only for a GET on the probe page. The default cache behavior has caching disabled, so the probe always times the origin itself.</li>
 </ul>
 
 <h2 id="control-loop"><span class="n">05</span>The control loop</h2>
-<p class="sub">The door has a single number: the share of new visitors admitted, <code>p</code>. The controller moves it with a simple, conservative state machine.</p>
+<p class="sub">The door is one number, <code>p</code>: the share of new visitors let in. The controller moves it with a small state machine.</p>
 <figure>
 <p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
 <div class="diagram-container">
@@ -455,111 +450,126 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="60" y="436" fill="#4f5d75" font-size="15" font-style="italic" font-family="'Instrument Serif', serif">An unclear probe answer, neither fast nor slow, freezes the door where it is.</text>
 </svg>
 </div>
-<figcaption>Closing is quick and reopening is slow on purpose. The cost of closing too late is an outage; the cost of reopening too slowly is a short wait.</figcaption>
+<figcaption>Closing takes two slow probes and reopening takes six steps, because closing late can take the store down while reopening slowly only adds wait time.</figcaption>
 </figure>
+<h3>Closing</h3>
+<p>Every 5 seconds the controller fetches the probe page through the CDN and times it to the response headers. Any answer slower than the page's limit counts as slow; the default page uses 1,000 ms, which is also the request timeout. Gateway errors (502, 503, 504) and timeouts count as slow too. Two slow answers in a row set <code>p</code> to 0 and raise the minimum task count in the same step.</p>
+<p>While the probe has a result from the last 15 seconds, it alone decides when to close. CloudWatch CPU, memory and p95 latency close the door only when the probe has gone quiet.</p>
+<h3>Reopening</h3>
+<p>After 30 seconds of good probes, and once the extra tasks are running, the door reopens at 5% and doubles: 5, 10, 20, 40, 80, 100%. The pace comes from the median of the last six probes:</p>
+<ul>
+  <li>Median at or below 30% of the page's limit means the store has room. Steps below 40% run every 35 seconds and larger steps every 65 seconds.</li>
+  <li>Otherwise each step waits 90 seconds.</li>
+</ul>
+<p>The 35 and 65 come from measurements. A new policy took about 35 seconds to reach the edge in the staging bursts, and the waiting page reloads within 30 seconds, so after 65 seconds a step's load is visible in the probes before the next step goes out.</p>
+<h3>Server errors alert people and leave the door alone</h3>
+<p>In this store, bursts of 5xx came from deploys and broken dependencies far more often than from traffic. Closing on them would turn away healthy visitors and fix nothing. Answers that are neither fast, slow nor a gateway error are classed as neutral. A neutral answer freezes <code>p</code>, resets the healthy streak after 15 seconds, and sends an alert if it lasts a minute.</p>
+<h3>Scale on close, and stepping aside</h3>
+<p>The controller records the service's minimum and maximum before it raises anything, and the floor it wrote. On every run it reads the live scaling target. If the maximum changed, or the minimum matches neither the floor nor the value it still owns, someone changed capacity by hand. The controller then stops touching capacity and alerts, until an operator hands control back. It releases its floor only after the door is fully open and the edge has confirmed the open policy.</p>
+<h3>One writer, even when alarms fire</h3>
+<p>A scheduled run is busy for about 55 seconds of each minute. An alarm that fires during that time is throttled by the concurrency limit, which is harmless because the running loop is already probing. An alarm that fires in the gap starts a run at once. Every write also checks the revision number, so an overlap could not apply two decisions.</p>
 
-<div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>Detect in seconds</h3><p>Every 5 seconds the controller fetches a chosen page through the CDN, as a visitor would, and times it up to the response headers. Two slow answers in a row close the door. Gateway errors (502, 503, 504) and timeouts count as slow.</p></div>
-  <div class="card"><h3><span class="dot ink"></span>Metrics as the backstop</h3><p>CloudWatch CPU, memory and p95 latency close the door only when the probe has no fresh data. When the probe is alive, it alone decides, because it measures what visitors actually wait for.</p></div>
-  <div class="card"><h3><span class="dot"></span>Reopen at the right pace</h3><p>The reopen pace comes from the median of the last six probes. With headroom, small steps happen every ~35 s. Large steps wait ~65 s, long enough for the extra load to show up in the probes. Under pressure the pace falls back to a slower default.</p></div>
+<h2 id="staging"><span class="n">06</span>What the staging bursts changed</h2>
+<p class="sub">Most of the rules above came from burst tests on the staging stack in October 2026. Each row is a test, what went wrong, and what I changed.</p>
+<div class="table-wrap">
+<table>
+  <colgroup><col style="width:17%"><col style="width:38%"><col></colgroup>
+  <thead><tr><th scope="col">Test</th><th scope="col">What happened</th><th scope="col">What I changed</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Burst, 5 Oct</th><td>The 4 new tasks were already answering. CloudWatch p95 still read 14–18 s and the alarms lagged, so the metric-based reopen rule held the door closed for <b>37 minutes</b>.</td><td>Reopening now depends on the 5-second probe. CloudWatch is the fallback.</td></tr>
+    <tr><th scope="row">Burst B1, 7 Oct</th><td>The latency and CPU alarms fired <b>3–5 minutes after</b> the door had already closed, with CPU at 70–73% and no errors.</td><td>While the probe is live, it alone closes the door. Late alarms no longer raise capacity a second time.</td></tr>
+    <tr><th scope="row">Burst B1b, 7 Oct</th><td>A policy change took about 35 s to reach the edge, so 30-second steps overlapped: <b>211 people got in within 170 seconds</b>, before the probe could show the load of the previous step.</td><td>Step timing now accounts for edge propagation plus the waiting page's reload time.</td></tr>
+    <tr><th scope="row">Burst, 7 Oct</th><td>Three healthy tasks served pages in about 2 s with no errors. That is above the 1 s limit, so no probe counted as good and <b>0 of 660 waiting visitors got in for 7 minutes</b>.</td><td>Capacity release: once the raised floor's tasks are running, one batch goes in even if pages are still slow. It happens once per raised floor.</td></tr>
+    <tr><th scope="row">Local simulation, 7 Oct</th><td>The queue window started at the moment of closing. <code>p</code> doubled over seconds in which nobody was waiting, then one wide step <b>let 128 people in at once</b>.</td><td>The window now starts 35 seconds after the close, when the closed policy has reached the edge.</td></tr>
+    <tr><th scope="row">Burst B2, 7 Oct</th><td><b>74–81 visitors</b> on 4 tasks saw p95 of 0.3–0.6 s while <b>30 more were still waiting</b>, because <code>p</code> doubled only every 90 seconds.</td><td>The median-based pace in section 05. I accepted pages of about 2 s at the peak in exchange for shorter waits. In the simulator the median wait for B2 fell from <b>474 s to 324 s</b>.</td></tr>
+  </tbody>
+</table>
 </div>
 
-<h3>One writer, even with alarms</h3>
-<p>The controller runs with a concurrency of one. An alarm that fires while a scheduled run is still probing gets throttled, and that is harmless: the running loop is already probing every 5 seconds and closes the door itself. The alarm only matters when no run is active, and then it starts one right away. Every write is also guarded by the revision number, so even an overlap could not apply two decisions.</p>
-
-<h3>Why server errors do not close the door</h3>
-<p>A burst of 5xx usually comes from a bug, a bad deploy or a broken dependency, not from too many visitors. Closing the door would turn away healthy traffic and fix nothing. So errors raise an alert to people, while only <em>slowness</em> moves the door. Probe answers other than 200 that are neither gateway errors nor timeouts are classed as <b>neutral</b>: the door neither closes nor opens, the healthy streak resets after 15 s, and operators are told if it lasts a minute.</p>
-
-<h3>Scale on close</h3>
-<p>When the door closes, the controller also raises the service's minimum task count, so capacity starts growing at the same moment admissions stop. That floor is released only after the door is fully open again and the edge has confirmed the new policy. If someone changes capacity by hand in the meantime, the controller sees the drift and steps aside instead of fighting them.</p>
-
-<h2 id="tickets"><span class="n">06</span>Tickets and fair order</h2>
-<p>Admission is a signed cookie, so the gate stays stateless and can be checked at any edge location in microseconds:</p>
+<h2 id="tickets"><span class="n">07</span>Tickets and fair order</h2>
+<p>An admission is a signed cookie, so any edge location can check it without shared state:</p>
 <pre>p2.&lt;born&gt;.&lt;issued&gt;.&lt;expires&gt;.&lt;key-id&gt;.&lt;HMAC-SHA256, base64url&gt;</pre>
 <ul>
-  <li><b>Renewal by activity.</b> A GET renews the ticket once a fifth of its life has passed. The <code>born</code> field never changes, so one admission lasts at most three hours however active the visitor is.</li>
-  <li><b>Separate MAC domains.</b> The queue cookie uses the same format with a different MAC prefix, so a queue cookie can never be presented as an admission ticket.</li>
-  <li><b>Key rotation.</b> Each cookie names its key id. New keys sign, old keys keep verifying until they are retired, and nobody is logged out.</li>
-  <li><b>Lowering the ticket length never ejects anyone.</b> Caps are fixed in the gate, not derived from the current setting.</li>
+  <li><b>Renewal while active.</b> A GET renews the ticket once a fifth of its life has passed. <code>born</code> never changes, so one admission lasts at most three hours.</li>
+  <li><b>A queue cookie can never pass as a ticket.</b> It uses the same format with a different MAC prefix.</li>
+  <li><b>Key rotation does not log anyone out.</b> Each cookie names its key id. New keys sign, and old keys keep verifying until they are retired.</li>
+  <li><b>Shortening the ticket length only affects new tickets.</b> The three-hour and two-hour caps are constants in the gate, so tickets that are already signed keep their expiry.</li>
 </ul>
-<p><b>First come, first served without a central queue.</b> A held visitor's queue cookie records the second they started waiting. While reopening, the controller publishes a <code>revision.from.until</code> window. The gate admits a visitor once their start second falls inside the window. This gives strict arrival order with no per-visitor state anywhere, and no extra writes as the crowd grows.</p>
-<p><b>How <code>p</code> becomes a window.</b> The edge cannot count people, so <code>p</code> is applied to <em>seconds of the waiting line</em>, not to heads. Each step up moves <code>until</code> forward by the smaller of two amounts, and never past the present:</p>
+<h3>How <code>p</code> becomes a window</h3>
+<p>A held visitor's queue cookie records the second they started waiting. While the door reopens, the controller publishes a window <code>revision.from.until</code>, and the gate lets in anyone whose start second is inside it. The edge cannot count people, so <code>p</code> is applied to seconds of the line. Each step moves <code>until</code> forward by the smaller of two amounts, and never past the present:</p>
 <pre>step = min( 10 s × p / 5% ,  p × (now − until) )</pre>
-<ul>
-  <li>The first term limits each step: 10 seconds of arrivals at 5%, 20 at 10%, and so on. A crowd that arrived in a single second goes in together.</li>
-  <li>The second term ties the step to how much of the line is still waiting. A short line is never over-released.</li>
-  <li>On a close from fully open, <code>until</code> starts about 35 s ahead, the time a new policy takes to reach every edge location. Visitors in those seconds were still walking in, so the first real step reaches people who actually waited.</li>
-</ul>
-<p>Because arrivals are uneven, 5% of the line's <em>seconds</em> is not exactly 5% of its <em>people</em>. That gap is accepted on purpose. The loop measures the origin every 5 seconds and pauses or closes if a step lets in more than it can take, so the probe, not the arithmetic, sets the final pace. Exact head counts would need a write per admission, which is the next release (section 12).</p>
+<p>The first term caps a step at 10 seconds of arrivals at 5%, 20 at 10%, and so on. The second ties the step to how much of the line is still waiting, so a short line is not over-released. Arrivals are uneven, so 5% of the seconds is not exactly 5% of the people. I accepted that: the probe runs every 5 seconds and pauses or closes the door if a step lets in more than the store can take. Exact head counts would cost a database write per admission. I left that out of this release on purpose; the next release takes on that cost to pace by occupancy (section 14).</p>
+<p>The queue key carries the policy revision. Edge locations can briefly hold different versions, so the gate accepts a window up to five revisions away from the policy it read. Inside a round <code>until</code> only grows, so a stale window lets in fewer people, never more.</p>
 
-<h2 id="operations"><span class="n">07</span>Operations</h2>
+<h2 id="operations"><span class="n">08</span>Operations</h2>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:24%"><col></colgroup>
   <thead><tr><th scope="col">Console setting</th><th scope="col">What it does</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Whitelist</th><td>Routes that always pass, such as payment callbacks, written as <code>METHOD /path</code> with <code>*</code> (one segment), <code>{a|b}</code> (one of) and a trailing <code>**</code> (everything below). This is the only bypass mechanism: no secret links, no bypass tokens.</td></tr>
-    <tr><th scope="row">Ticket length</th><td>5 to 120 minutes, 30 by default. It sets how long an inactive visitor keeps their place inside.</td></tr>
-    <tr><th scope="row">Probe page</th><td>Chosen from a vetted list, each page with its own "slow" threshold. A heavier page reacts earlier. Probe samples from a different page are discarded, so a change never mixes measurements.</td></tr>
-    <tr><th scope="row">Special actions</th><td>"Close now" and "Back to automatic", kept apart from the normal view for incidents. "Close now" holds until someone returns to automatic; temporary overrides such as a partial opening expire on their own (15 minutes by default).</td></tr>
+    <tr><th scope="row">Whitelist</th><td>Routes that always pass, such as payment callbacks, written as <code>METHOD /path</code> with <code>*</code> for one segment, <code>{a|b}</code> for a choice and a trailing <code>**</code> for everything below. It is the only bypass; there are no secret links or bypass tokens.</td></tr>
+    <tr><th scope="row">Ticket length</th><td>5 to 120 minutes, 30 by default.</td></tr>
+    <tr><th scope="row">Probe page</th><td>Chosen from a vetted list, each page with its own slow limit. Samples taken on another page are dropped, so a change never mixes measurements.</td></tr>
+    <tr><th scope="row">Special actions</th><td>"Close now" and "Back to automatic", kept away from the normal view for incidents. "Close now" holds until someone returns to automatic. Temporary overrides such as a partial opening expire on their own, 15 minutes by default.</td></tr>
   </tbody>
 </table>
 </div>
-<p><b>Changes are commands, not direct writes.</b> The console appends a command. The controller validates it, applies it in a DynamoDB transaction guarded by the revision number, publishes it to the edge, and records the outcome: <code>APPLIED</code>, <code>SUPERSEDED</code>, <code>REJECTED</code> with a reason, or <code>EXPIRED</code> after five minutes. Every command stores who issued it, taken from the identity token and never from the request body.</p>
+<p>The console never writes the policy itself. It appends a command. The controller validates it, applies it in a DynamoDB transaction guarded by the revision, publishes it to the edge, and records the outcome: <code>APPLIED</code>, <code>SUPERSEDED</code>, <code>REJECTED</code> with a reason, or <code>EXPIRED</code> after five minutes. The operator name on each command comes from the identity token, never from the request body.</p>
 
-<h2 id="security"><span class="n">08</span>Security model</h2>
+<h2 id="security"><span class="n">09</span>Security model</h2>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:32%"><col></colgroup>
   <thead><tr><th scope="col">Threat</th><th scope="col">Control</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Forged or edited tickets</th><td>HMAC-SHA256 over the full ticket, constant-time comparison, strict format parsing, length limits, 5 s clock-skew tolerance.</td></tr>
-    <tr><th scope="row">Skipping the gate</th><td>The origin only accepts requests carrying the CDN's secret header. Client copies of internal headers are stripped at the edge.</td></tr>
-    <tr><th scope="row">Path tricks against the whitelist</th><td>Paths are canonicalised (decoding repeated at most a few times, dot segments resolved, encoded slashes and control characters rejected) before matching.</td></tr>
-    <tr><th scope="row">Open redirect from the waiting page</th><td>The return target must be a same-site path, and is reset to <code>/</code> if it is whitelisted, which would otherwise loop.</td></tr>
-    <tr><th scope="row">Console takeover</th><td>Cognito with MFA, WAF IP allowlist, a secret header between CDN and API, rate limiting, strict input enums and field whitelists.</td></tr>
-    <tr><th scope="row">One site affecting another</th><td>The console reaches each site through its own narrowly scoped IAM role, assumed per site and per user. Caches are kept per site.</td></tr>
-    <tr><th scope="row">Forged command history</th><td>A final status without the controller's result fields is shown as <code>UNVERIFIED</code>.</td></tr>
+    <tr><th scope="row">Forged or edited tickets</th><td>HMAC-SHA256 over the whole ticket, constant-time comparison, strict regex parsing, length limits and a 5-second clock-skew allowance.</td></tr>
+    <tr><th scope="row">Skipping the gate</th><td>The origin accepts only requests that carry the CDN's secret header, and the edge strips client copies of internal headers.</td></tr>
+    <tr><th scope="row">Path tricks against the whitelist</th><td>Paths are percent-decoded up to four times and rejected if a <code>%</code> is still left after the fourth pass. Dot segments are resolved, and encoded slashes and control characters are rejected before matching.</td></tr>
+    <tr><th scope="row">Open redirect from the waiting page</th><td>The return target must be a same-site path. A whitelisted target is reset to <code>/</code>, because it would bypass the gate and loop.</td></tr>
+    <tr><th scope="row">Console takeover</th><td>Cognito with MFA, a WAF IP allowlist, a secret header between the CDN and the API, rate limiting, and enum-only inputs.</td></tr>
+    <tr><th scope="row">One site affecting another</th><td>The console reaches each site through its own IAM role, assumed per site and per user. Caches are kept per site.</td></tr>
+    <tr><th scope="row">Faked command history</th><td>A final status without the controller's result fields is shown as <code>UNVERIFIED</code>.</td></tr>
   </tbody>
 </table>
 </div>
 
-<h2 id="decisions"><span class="n">09</span>Key engineering decisions</h2>
+<h2 id="decisions"><span class="n">10</span>Key engineering decisions</h2>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:22%"><col style="width:26%"><col></colgroup>
-  <thead><tr><th scope="col">Decision</th><th scope="col">Rejected alternative</th><th scope="col">Reason</th></tr></thead>
+  <thead><tr><th scope="col">Decision</th><th scope="col">Alternative I dropped</th><th scope="col">Reason</th></tr></thead>
   <tbody>
-    <tr><th scope="row">CloudFront Function + KV store</th><td>Lambda@Edge or an origin middleware</td><td>Sub-millisecond, priced per million, no cold starts. Waiting visitors never reach a server. The 10 KB limit forces the logic to stay small enough to review line by line.</td></tr>
-    <tr><th scope="row">Active probe every 5 s</th><td>Alarms on metrics alone</td><td>Metrics lag one to three minutes, which load testing showed is long enough to saturate the origin. The probe sees what a visitor sees.</td></tr>
-    <tr><th scope="row">Slowness closes, errors alert</th><td>Close on 5xx rate</td><td>Errors are usually not caused by load, so closing on them turns away healthy traffic. Neutral answers freeze the door instead of guessing.</td></tr>
-    <tr><th scope="row">Arrival-time window</th><td>Random lottery or a central queue</td><td>The lottery is unfair to people who arrived early. A central queue adds state and writes per visitor. The window gives strict order with constant cost.</td></tr>
-    <tr><th scope="row">Fail open</th><td>Fail closed</td><td>The waiting room is a guard, not a dependency. A configuration outage must not become a store outage.</td></tr>
-    <tr><th scope="row">Command log with CAS</th><td>Console writes policy directly</td><td>One writer, ordered changes, a reason for every rejection and a full audit trail. Two operators can never silently overwrite each other.</td></tr>
-    <tr><th scope="row">Doubling from 5%</th><td>Fixed ramp or instant reopen</td><td>Geometric steps reach full capacity in a handful of steps, while each step is small enough to read in the probes before the next one.</td></tr>
+    <tr><th scope="row">CloudFront Function with a key-value store</th><td>Lambda@Edge, or a check inside the application</td><td>About a millisecond per request, priced per million, no cold starts. Held visitors never reach a server. The 10 KB limit is tight; it also forced the gate to stay small enough to audit line by line.</td></tr>
+    <tr><th scope="row">Probe every 5 s</th><td>CloudWatch alarms alone</td><td>The 37-minute hold on 5 Oct and the late alarms in B1. Probing through the CDN measures the same path visitors use.</td></tr>
+    <tr><th scope="row">Slowness closes, 5xx alerts</th><td>Closing on an error rate</td><td>Errors in this store came mostly from deploys and dependencies. Neutral answers freeze the door instead of guessing.</td></tr>
+    <tr><th scope="row">Arrival-time window</th><td>A random lottery, or a central queue</td><td>The lottery is unfair to early arrivals. A central queue needs a write per visitor. The window gives strict order at constant cost.</td></tr>
+    <tr><th scope="row">Fail open</th><td>Fail closed</td><td>If the configuration cannot be read, requests go through, so a waiting room failure cannot take the store down.</td></tr>
+    <tr><th scope="row">Command log with compare-and-set</th><td>The console writes the policy directly</td><td>Two operators can never silently overwrite each other, and every rejection has a recorded reason.</td></tr>
+    <tr><th scope="row">Doubling from 5%</th><td>A fixed ramp, or reopening at once</td><td>Six steps reach 100%, and each step is small enough to read in the probes before the next one.</td></tr>
+    <tr><th scope="row">Cookie set by the origin</th><td>A viewer-response function</td><td>The viewer-response version passed 7 of 7 local cases, but the docs do not say whether it sees the ticket header that the viewer-request function added. I kept origin-set cookies until I verify that on the staging distribution.</td></tr>
   </tbody>
 </table>
 </div>
 
-<h2 id="verification"><span class="n">10</span>How it is verified</h2>
-<div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>264 automated tests</h3><p>All passing. They cover token parsing edge cases, every gate branch, controller transitions, command validation, infrastructure assertions on the synthesized templates, and the console API's refusal paths.</p></div>
-  <div class="card"><h3><span class="dot ink"></span>Local end-to-end</h3><p>The real gate code, the real controller on its real cadence, DynamoDB Local with real transactions, and the real console API, driven through a full close, queue and reopen scenario.</p></div>
-  <div class="card"><h3><span class="dot"></span>Load and review</h3><p>A burst simulator plays hundreds of browser-like visitors arriving within seconds, honouring <code>Retry-After</code>. Each change also goes through adversarial security and correctness reviews.</p></div>
-</div>
-<p>One concrete result: tuning the reopen pace from probe medians cut the simulated median wait in a burst scenario from <b>474 s to 324 s</b> (about 32% shorter), while still keeping the origin within its limits.</p>
+<h2 id="verification"><span class="n">11</span>How it is verified</h2>
+<ul>
+  <li><b>264 automated tests</b> run on Node 22, the Lambda runtime. They cover ticket parsing, each gate branch, controller transitions, command validation, assertions on the synthesized CloudFormation templates and the console API's refusal paths.</li>
+  <li><b>A local end-to-end run</b> starts the gate, the controller on its normal cadence, DynamoDB Local with real transactions and the console API, then drives a full close, queue and reopen cycle.</li>
+  <li><b>A burst simulator</b> plays hundreds of browser-like visitors that honour <code>Retry-After</code>. The B2 numbers in section 06 come from it.</li>
+  <li><b>A review pass per phase.</b> Before each phase was merged I ran automated security and correctness reviews on its diff (AI code reviewers) and fixed or rejected each finding. Two bugs they caught: a malformed command at the head of the log could block every command behind it, and a command row with a final status but no result fields could pass as applied. Both are fixed and covered by tests.</li>
+</ul>
 
-<h2 id="cost"><span class="n">11</span>Running cost</h2>
-<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo), taken from the AWS Price List API, before tax and free tier. All figures are estimates.</p>
+<h2 id="cost"><span class="n">12</span>Running cost</h2>
+<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo) from the AWS Price List API, before tax and free tier. All figures are estimates.</p>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
   <thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" class="num">USD / month</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Controller (Lambda, Arm, 256 MB)</th><td>Up ~55 s of every minute so it can probe every 5 s: ≈ 602,000 GB-s at $0.0000133 per GB-s</td><td class="num">≈ 8.05</td></tr>
+    <tr><th scope="row">Controller (Lambda, Arm, 256 MB)</th><td>Running about 55 s of every minute to probe every 5 s: ≈ 602,000 GB-s at $0.0000133 per GB-s</td><td class="num">≈ 8.05</td></tr>
     <tr><th scope="row">CloudWatch</th><td>9 alarms (≈ 13 metric units at $0.10), 3 custom metrics at $0.30, up to ≈ 350,000 metric reads at $0.01 per 1,000</td><td class="num">≈ 5.70</td></tr>
     <tr><th scope="row">Secrets Manager</th><td>2 secrets at $0.40 (signing keys, origin header)</td><td class="num">0.80</td></tr>
-    <tr><th scope="row">DynamoDB on demand</th><td>Control reads every 5 s and writes every ~15 s, at $0.1425 / $0.715 per million units; PITR on a tiny table</td><td class="num">≈ 0.50</td></tr>
+    <tr><th scope="row">DynamoDB on demand</th><td>Control reads every 5 s and writes every ~15 s at $0.1425 / $0.715 per million units; PITR on a tiny table</td><td class="num">≈ 0.50</td></tr>
     <tr><th scope="row">Logs and edge store updates</th><td>Controller logs at $0.76 per GB; hourly audit and policy publishes</td><td class="num">≈ 1.40</td></tr>
     <tr><th scope="row">Ops console (shared by all sites)</th><td>WAF web ACL $5 + 1 rule $1, 1 secret, HTTP API at $1 per million, Cognito at $0.015 per active user</td><td class="num">≈ 6.50</td></tr>
     <tr class="total"><th scope="row">Fixed total, first site</th><td>Each additional site adds roughly $16.5, plus $1 per rule added to an existing WAF web ACL</td><td class="num">≈ 23</td></tr>
@@ -577,18 +587,26 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   </tbody>
 </table>
 </div>
-<p class="note">CDN request and transfer fees for normal traffic apply if the site is not already behind CloudFront. CDN access logs or real-time logs turned on during a sale are billed separately. The controller's always-on probe loop is the largest fixed line. That is a deliberate trade: about $8 a month buys detection in seconds instead of minutes.</p>
+<p class="note">CDN request and transfer fees for normal traffic apply if the site is not already behind CloudFront, and CDN access logs turned on during a sale are billed separately. The controller's probe loop is the largest fixed line. I kept it because 5-second detection costs about $8 a month, against 1–3 minutes of delay with CloudWatch alone.</p>
 
-<h2 id="limits"><span class="n">12</span>Limits and next steps</h2>
+<h2 id="role"><span class="n">13</span>My role</h2>
 <ul>
-  <li><b>Admission by target occupancy.</b> The first release decides only from health signals. The next step admits by a target number of active visitors, estimated from ticket issuance, so a sale can be paced before the origin even feels it.</li>
-  <li><b>Arrival order has one-second resolution.</b> Visitors who started waiting in the same second are released together. That is fair enough for people, and keeps the window tiny.</li>
-  <li><b>Probe choice matters.</b> A page that is too light reacts late. This is why the probe page is chosen from a vetted list per site, each with its own threshold.</li>
-  <li><b>Tickets are bearer tokens.</b> Tickets and queue cookies are not bound to an IP address or device, so a group could copy one early queue cookie into many browsers. This is accepted to keep the gate stateless and friendly to mobile networks, where IP addresses change. Every copy still carries the same expiry and the 3-hour cap. Where it matters, rate-based WAF rules or bot management sit in front of the gate.</li>
-  <li><b>Multi-site onboarding.</b> A new site is added from a per-site contract plus an automated readiness check (WAF rules, origin header, probe page content type), before the console can control it.</li>
+  <li><b>Design and build.</b> I wrote the design, the edge gate, the controller, the infrastructure code (AWS CDK in TypeScript), the console and its API, the store-side middleware, the burst simulator and the runbooks, from September to December 2026.</li>
+  <li><b>Staging tests.</b> I ran the burst tests in section 06 and made each change listed there.</li>
+  <li><b>Release work.</b> I split the platform work into phases (rollback runbook and local environment, command log, multi-site contract, console), each deployable on its own with its own review and rollback.</li>
+</ul>
+
+<h2 id="limits"><span class="n">14</span>Limits and next steps</h2>
+<ul>
+  <li><b>Admission by target occupancy.</b> This release decides only from health signals. Next I want to admit by a target number of active visitors, counted from ticket issuance, so a drop can be paced before the store slows down.</li>
+  <li><b>One-second arrival resolution.</b> Visitors who started waiting in the same second go in together.</li>
+  <li><b>The probe page matters.</b> A light page reacts late, so each site picks from a vetted list with a limit per page. Onboarding checks that the page answers 200 with the expected content type, because a fast error page or login redirect would look healthy.</li>
+  <li><b>Tickets are bearer tokens.</b> They are not bound to an IP address or device, so a queue cookie copied early could be shared. I kept it that way because mobile networks change IP addresses often, and every copy keeps the same expiry and three-hour cap. Rate-based WAF rules or bot management can sit in front where that matters.</li>
+  <li><b>Viewer-response cookies.</b> Moving cookie issuance to a viewer-response function would remove the middleware, once I confirm on the staging distribution that it sees the header the gate adds.</li>
 </ul>
 
 <footer>Edge waiting room · technical proposal · © 2026 Huy Văn · CC BY 4.0</footer>
 </main>
+
 </body>
 </html>

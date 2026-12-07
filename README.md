@@ -2,37 +2,37 @@
 
 # Edge Waiting Room
 
-**A self-driving virtual waiting room for flash sales, decided at the CDN edge and steered by a 5-second feedback loop.**
+**A waiting room for flash sales that decides each request at the CDN edge and closes within seconds of the store slowing down.**
 
 [Read the full technical proposal →](https://vvhuy298.github.io/waiting-room/)
 
-![Detection 5 s](https://img.shields.io/badge/detection-5%20s-eb6c36?style=flat-square)
+![Probe every 5 s](https://img.shields.io/badge/probe-every%205%20s-eb6c36?style=flat-square)
 ![Edge logic under 10 KB](https://img.shields.io/badge/edge%20logic-%3C10%20KB-2d3142?style=flat-square)
-![Tests 264 passing](https://img.shields.io/badge/tests-264%20passing-2f6f4e?style=flat-square)
+![Tests 264](https://img.shields.io/badge/tests-264-2f6f4e?style=flat-square)
 ![Fixed cost about 23 USD per month](https://img.shields.io/badge/fixed%20cost-~%2423%2Fmonth-4f5d75?style=flat-square)
 
 </div>
 
 ---
 
-> This repository is the public write-up of a system I designed and built for an e-commerce platform, validated in a staging environment. It contains the architecture, the design reasoning and the cost model. Source code and customer details are not published.
+> I designed and built this system for an online store that sells in timed drops, and tested it on a staging stack. This repository holds the public write-up: architecture, design decisions, staging results and cost. The source code and customer details are not published.
 
 ## The problem
 
-When a sale opens, thousands of visitors arrive within seconds and the origin has a hard throughput ceiling. In a staging load test, a single container saturated at about **16 requests/s**. CPU stayed at 100% for roughly two minutes and p95 latency reached **5.2 s** before any metric-based rule could react, because cloud metrics arrive one to three minutes late. Autoscaling cannot help either: new capacity takes minutes to arrive, while the spike takes seconds.
+When a drop opens, thousands of people arrive within seconds. In a staging load test one container of PHP workers saturated at about **16 requests per second**, CPU stayed at 100% for roughly two minutes, and p95 latency reached **5.2 s** before the first version of the waiting room closed the door. That version decided from CloudWatch metrics, which arrive one to three minutes late.
 
-## The approach
+## How it works
 
-A tiny gate runs at the CDN edge on every request and only *reads* a policy. A single-writer controller *measures* the real site every five seconds and *publishes* the policy. Operators *steer* it through an audited command log.
+A CloudFront Function checks every request against a policy it reads from the edge key-value store. A Lambda controller probes the store through the CDN every five seconds and writes that policy. Operators change settings by appending commands to a log that the controller applies in order.
 
 <p align="center"><img src="docs/diagrams/architecture.png" alt="Architecture: visitors pass an edge gate that reads an edge key-value store; a controller probes the origin, reads metrics, stores state in DynamoDB and publishes policy; operators send commands through an MFA-protected console." width="100%"></p>
 
-| | |
+| Part | What it does |
 |---|---|
-| **Edge gate** | CloudFront Function, under 10 KB. Verifies HMAC-signed tickets, applies the policy and serves the waiting page itself. Held visitors cost the origin nothing. |
-| **Controller** | Lambda with concurrency 1. Probes the site every 5 s through the CDN, as a visitor would. Closes on slowness, reopens geometrically from 5%. |
-| **State** | DynamoDB with compare-and-set on a revision number and an append-only command log. No lost updates, full audit trail. |
-| **Console** | Cognito MFA, WAF allowlist, per-site IAM roles. Whitelist, ticket length and probe page can all be changed without a deploy. |
+| **Edge gate** | CloudFront Function, under 10 KB after minification. Verifies HMAC-signed tickets, applies the policy and serves the waiting page itself, so held visitors never reach a server. |
+| **Controller** | Lambda with reserved concurrency 1. Two slow probes in a row close the door; after 30 s of good probes it reopens at 5% and doubles. |
+| **State** | DynamoDB with a revision number checked on every write, plus an append-only command log. |
+| **Console** | Cognito with MFA, a WAF IP allowlist and one IAM role per site. Whitelist, ticket length and probe page change without a deploy. |
 
 ## Request path
 
@@ -42,42 +42,49 @@ A tiny gate runs at the CDN edge on every request and only *reads* a policy. A s
 
 <p align="center"><img src="docs/diagrams/control-loop.png" alt="Door state machine: two slow probes close the door; a healthy streak reopens it at 5% and doubles each step; slowness closes it again." width="100%"></p>
 
+## What the staging bursts changed
+
+| Test | What happened | What I changed |
+|---|---|---|
+| Burst, 5 Oct | New tasks were answering, but lagging metrics held the door closed for **37 minutes** | Reopen on the 5-second probe, CloudWatch as fallback |
+| B1, 7 Oct | CPU and latency alarms fired **3–5 min after** the door had closed | While the probe is live, only the probe closes |
+| 7 Oct | 3 healthy tasks at ~2 s per page, above the 1 s limit, so **0 of 660** waiting visitors got in for 7 minutes | Let one batch in once the extra tasks are up |
+| Simulation, 7 Oct | The queue window started too early, and one step **let 128 in at once** | Start the window 35 s after the close, when the edge has the new policy |
+| B2, 7 Oct | 30 people waited while 74–81 shoppers saw p95 of 0.3–0.6 s | Pace reopening from the probe median: simulated median wait **474 s → 324 s** |
+
 ## Design decisions
 
-| Decision | Instead of | Why |
+| Decision | Alternative I dropped | Why |
 |---|---|---|
-| Edge function + replicated KV store | Lambda@Edge or origin middleware | Sub-millisecond, no cold starts. Waiting traffic never reaches a server. |
-| Active probe every 5 s | Metric alarms only | Metrics lag 1–3 min, long enough to saturate the origin. |
-| Slowness closes, 5xx only alerts | Closing on error rate | Errors usually come from bugs, not load. Closing would turn away healthy traffic. |
-| Arrival-time window | Lottery or central queue | Strict first come, first served with no per-visitor state or writes. |
-| Fail open | Fail closed | A waiting room outage must never become a store outage. |
-| Command log with CAS | Direct writes from the console | One writer, ordered changes, a reason for every rejection. |
+| CloudFront Function + key-value store | Lambda@Edge or a check in the app | About a millisecond per request, no cold starts, held visitors never reach a server |
+| Probe every 5 s through the CDN | CloudWatch alarms alone | The 37-minute hold and the late alarms above |
+| Slowness closes, 5xx only alerts | Closing on an error rate | In this store, 5xx bursts came mostly from deploys and dependencies |
+| Arrival-time window | Lottery or a central queue | Strict first come, first served, with no write per visitor |
+| Fail open | Fail closed | If the gate cannot read its settings, traffic goes through |
+| Command log with compare-and-set | Console writes the policy directly | Two operators can never overwrite each other silently |
 
-## Engineering highlights
+## Fair order without a queue server
 
-- **Fair order without a queue server.** Each held visitor carries a signed timestamp of when they started waiting. The controller moves a `from..until` window forward, sized by both the step size and the remaining line.
-- **Three-way probe classification.** Each probe answer is good, slow or neutral. Gateway errors and timeouts count as slow; any other unexpected answer freezes the door instead of guessing.
-- **Scale on close.** The controller raises the service's minimum capacity at the same moment it stops admissions. It releases the floor only once the door is fully open again, and steps aside if a human changes capacity by hand.
-- **Security by construction.** Constant-time HMAC comparison, separate MAC domains for tickets and queue cookies, key rotation that logs nobody out, path canonicalisation before whitelist matching, and a secret header between the CDN and the origin.
-- **Measured tuning.** Pacing the reopen from probe medians cut the simulated median wait in a burst from **474 s to 324 s**, while keeping the origin within its limits.
+Each held visitor carries a signed cookie with the second they started waiting. While reopening, the controller publishes a `from..until` window and moves `until` forward by `min(10 s × p / 5%, p × (now − until))`. The gate lets in anyone whose start second is inside the window.
 
 ## Verification
 
-- **264 automated tests**, all passing: token parsing, every gate branch, controller transitions, command validation, assertions on the synthesized infrastructure templates, and the console API's refusal paths.
-- **Local end-to-end run** with the real gate, the real controller cadence, DynamoDB Local transactions and the real console API.
-- **Burst simulator** of browser-like visitors that honour `Retry-After`, plus security and correctness reviews on every change.
+- **264 automated tests** on Node 22 covering ticket parsing, each gate branch, controller transitions, command validation, CloudFormation template assertions and the console API's refusal paths.
+- **Local end-to-end run** with the gate, the controller on its normal cadence, DynamoDB Local transactions and the console API.
+- **Burst simulator** of browser-like visitors that honour `Retry-After`.
+- **Automated security and correctness reviews on each phase's diff**, run by me with AI code reviewers. Two bugs they caught: a malformed command could block every command queued behind it, and a forged final status could pass as applied. Both are fixed and covered by tests.
 
 ## Cost
 
 | | USD / month |
 |---|---:|
-| Controller (Lambda Arm64, 256 MB, always probing) | ≈ 8.05 |
+| Controller (Lambda Arm64, 256 MB, probing ~55 s of every minute) | ≈ 8.05 |
 | CloudWatch alarms, metrics and reads | ≈ 5.70 |
 | Ops console (shared by every site) | ≈ 6.50 |
 | Secrets, DynamoDB, logs, KV store updates | ≈ 2.70 |
 | **Fixed total, first site** | **≈ 23** |
 
-Each additional site adds about $16.5 per month. Usage-based costs are about $0.20 per million gate decisions and about $3–5 for 10,000 people waiting for an hour. Prices are AWS on-demand rates for Tokyo from the AWS Price List API, before tax and free tier. The full breakdown is in the [proposal](https://vvhuy298.github.io/waiting-room/#cost).
+Each additional site adds about $16.5 per month. Usage costs about $0.20 per million gate decisions, and about $3–5 for 10,000 people waiting for an hour. Prices are AWS on-demand rates for Tokyo from the AWS Price List API, before tax and free tier. The breakdown is in the [proposal](https://vvhuy298.github.io/waiting-room/#cost).
 
 ## Stack
 
