@@ -95,18 +95,19 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <p class="eyebrow">Engineering case study · Edge traffic control</p>
 <h1>An automated waiting room at the CDN edge</h1>
 <p class="note" style="margin:0 0 14px"><b>Status:</b> Staging-tested: burst tests on a staging CloudFront stack and a local simulator. Not yet released to production.</p>
-<p class="lede">I designed and built this waiting room for an online store that sells in timed drops. A CloudFront Function decides every request at the edge in about a millisecond. A Lambda controller probes the store every five seconds and opens or closes the door. Operators change the day-to-day settings from a console, with no deploy.</p>
+<p class="lede">I designed and built this waiting room for an online store that sells in timed drops. A CloudFront Function decides every request at the edge. A Lambda controller probes the store every five seconds and opens or closes the door. Operators change the day-to-day settings from a console, with no deploy.</p>
+<p class="note" style="margin:0 0 14px"><b>My role:</b> I designed and built this system for the store: the edge gate, the controller, the infrastructure code, the console and the burst simulator. I also ran the staging burst tests and made each change listed in section 06. The full list is in <a href="#role">My role</a>.</p>
 
 <section class="stats" aria-label="Key figures">
-  <div class="stat"><div class="v accent">5 s</div><div class="k">Probe interval</div></div>
-  <div class="stat"><div class="v">0</div><div class="k">Origin calls per waiting visitor</div></div>
-  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Edge decision logic</div></div>
-  <div class="stat"><div class="v">264</div><div class="k">Automated tests</div></div>
-  <div class="stat"><div class="v">≈ $23</div><div class="k">Fixed cost / month, first site</div></div>
+  <div class="stat"><div class="v accent">5 s</div><div class="k">Probe interval · Design target</div></div>
+  <div class="stat"><div class="v">0</div><div class="k">Origin calls per waiting visitor · Design target</div></div>
+  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Edge decision logic · Measured — local</div></div>
+  <div class="stat"><div class="v">264</div><div class="k">Automated tests · Test count, Node 22</div></div>
+  <div class="stat"><div class="v">≈ $23</div><div class="k">Fixed cost / month, first site · Estimate</div></div>
 </section>
 
-<h2 id="problem"><span class="n">01</span>The problem</h2>
-<p>When a drop opens, thousands of people arrive within seconds. The store runs on a load balancer, a few containers of PHP workers and a database, and that stack has a hard ceiling. In a staging load test one container saturated at about <b>16 requests per second</b>. CPU stayed at 100% for roughly two minutes and p95 latency reached <b>5.2 s</b> before the first version of the waiting room closed the door.</p>
+<h2 id="problem"><span class="n">01</span>Why the store needed it</h2>
+<p>When a drop opens, thousands of people arrive within seconds. The store runs on a load balancer, a few containers of PHP workers and a database, and that stack has a hard ceiling. In a staging load test one container saturated at about <b>16 requests per second</b>. CPU stayed at 100% for roughly two minutes and p95 latency reached <b>5.2 s</b> (Baseline: staging load test, one container of PHP workers) before the first version of the waiting room closed the door.</p>
 <p>That first version decided from CloudWatch metrics, which arrive one to three minutes late. Autoscaling has the same delay problem from the other side: new containers take minutes to come up, and the spike is over in seconds. So the waiting room has to react to request latency measured right now.</p>
 
 <h2 id="goals"><span class="n">02</span>Design goals</h2>
@@ -277,11 +278,11 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <figcaption>If the controller stops, the gate keeps applying the last policy it read from the edge store, so traffic keeps flowing.</figcaption>
 </figure>
 <div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request. It checks HMAC-signed cookies with a constant-time compare, applies the policy and renders the waiting page itself. The platform allows 10 KB of code. The build minifies the gate and fails if the output passes 10,000 bytes; with every feature in it measures about 9,950.</p></div>
+  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request. It checks HMAC-signed cookies with a constant-time compare, applies the policy and renders the waiting page itself. The platform allows 10 KB of code. The build minifies the gate and fails if the output passes 10,000 bytes; with every feature in it measures about 9,950 (Measured — local).</p></div>
   <div class="card"><h3><span class="dot accent"></span>Controller</h3><p>A Lambda function with reserved concurrency 1, so only one copy can write. A schedule starts it every minute. Each run probes the store every 5 seconds until its 55-second deadline. A CloudWatch alarm can also start a run right away.</p></div>
   <div class="card"><h3><span class="dot"></span>State</h3><p>DynamoDB with point-in-time recovery holds one control item and an append-only command log. Every write is a compare-and-set on a revision number, so two decisions can never overwrite each other.</p></div>
 </div>
-<div class="card"><h3><span class="dot ink"></span>What the store application has to change</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). A small Laravel middleware copies it into a <code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie on successful GET responses. That middleware is the whole integration. I also built a version where a viewer-response function sets the cookie at the edge, and it passed 7 of 7 local cases. I kept the middleware because the CloudFront docs do not say whether a viewer-response function sees a header that the viewer-request function added on the same request. My burst tests ran on the real staging distribution, but this check needs a second function attached there, so the middleware stays until I have run it.</p></div>
+<div class="card"><h3><span class="dot ink"></span>What the store application has to change</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). A small Laravel middleware copies it into a <code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie on successful GET responses. That middleware is the whole integration. I also built a version where a viewer-response function sets the cookie at the edge, and it passed 7 of 7 local cases (Regression checks). I kept the middleware because the CloudFront docs do not say whether a viewer-response function sees a header that the viewer-request function added on the same request. My burst tests ran on the real staging distribution, but this check needs a second function attached there, so the middleware stays until I have run it.</p></div>
 
 <h2 id="request-path"><span class="n">04</span>The request path</h2>
 <p class="sub">Every viewer request runs through these checks in order. The first one that matches decides the request.</p>
@@ -462,7 +463,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <li>Median at or below 30% of the page's limit means the store has room. Steps below 40% run every 35 seconds and larger steps every 65 seconds.</li>
   <li>Otherwise each step waits 90 seconds.</li>
 </ul>
-<p>The 35 and 65 come from measurements. A new policy took about 35 seconds to reach the edge in the staging bursts, and the waiting page reloads within 30 seconds, so after 65 seconds a step's load is visible in the probes before the next step goes out.</p>
+<p>The 35 and 65 come from measurements. A new policy took about 35 seconds to reach the edge in the staging bursts (Measured — staging), and the waiting page reloads within 30 seconds, so after 65 seconds a step's load is visible in the probes before the next step goes out.</p>
 <h3>Server errors alert people and leave the door alone</h3>
 <p>In this store, bursts of 5xx came from deploys and broken dependencies far more often than from traffic. Closing on them would turn away healthy visitors and fix nothing. Answers that are neither fast, slow nor a gateway error are classed as neutral. A neutral answer freezes <code>p</code>, resets the healthy streak after 15 seconds, and sends an alert if it lasts a minute.</p>
 <h3>Scale on close, and stepping aside</h3>
@@ -470,19 +471,19 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <h3>One writer, even when alarms fire</h3>
 <p>A scheduled run is busy for about 55 seconds of each minute. An alarm that fires during that time is throttled by the concurrency limit, which is harmless because the running loop is already probing. An alarm that fires in the gap starts a run at once. Every write also checks the revision number, so an overlap could not apply two decisions.</p>
 
-<h2 id="staging"><span class="n">06</span>What the staging bursts changed</h2>
+<h2 id="staging"><span class="n">06</span>What changed during the staging runs</h2>
 <p class="sub">Most of the rules above came from burst tests on the staging stack in October 2026. Each row is a test, what went wrong, and what I changed.</p>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:17%"><col style="width:38%"><col></colgroup>
   <thead><tr><th scope="col">Test</th><th scope="col">What happened</th><th scope="col">What I changed</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Burst, 5 Oct</th><td>The 4 new tasks were already answering. CloudWatch p95 still read 14–18 s and the alarms lagged, so the metric-based reopen rule held the door closed for <b>37 minutes</b>.</td><td>Reopening now depends on the 5-second probe. CloudWatch is the fallback.</td></tr>
-    <tr><th scope="row">Burst B1, 7 Oct</th><td>The latency and CPU alarms fired <b>3–5 minutes after</b> the door had already closed, with CPU at 70–73% and no errors.</td><td>While the probe is live, it alone closes the door. Late alarms no longer raise capacity a second time.</td></tr>
-    <tr><th scope="row">Burst B1b, 7 Oct</th><td>A policy change took about 35 s to reach the edge, so 30-second steps overlapped: <b>211 people got in within 170 seconds</b>, before the probe could show the load of the previous step.</td><td>Step timing now accounts for edge propagation plus the waiting page's reload time.</td></tr>
-    <tr><th scope="row">Burst, 7 Oct</th><td>Three healthy tasks served pages in about 2 s with no errors. That is above the 1 s limit, so no probe counted as good and <b>0 of 660 waiting visitors got in for 7 minutes</b>.</td><td>Capacity release: once the raised floor's tasks are running, one batch goes in even if pages are still slow. It happens once per raised floor.</td></tr>
-    <tr><th scope="row">Local simulation, 7 Oct</th><td>The queue window started at the moment of closing. <code>p</code> doubled over seconds in which nobody was waiting, then one wide step <b>let 128 people in at once</b>.</td><td>The window now starts 35 seconds after the close, when the closed policy has reached the edge.</td></tr>
-    <tr><th scope="row">Burst B2, 7 Oct</th><td><b>74–81 visitors</b> on 4 tasks saw p95 of 0.3–0.6 s while <b>30 more were still waiting</b>, because <code>p</code> doubled only every 90 seconds.</td><td>The median-based pace in section 05. I accepted pages of about 2 s at the peak in exchange for shorter waits. In the simulator the median wait for B2 fell from <b>474 s to 324 s</b>.</td></tr>
+    <tr><th scope="row">Burst, 5 Oct</th><td>The 4 new tasks were already answering. CloudWatch p95 still read 14–18 s and the alarms lagged, so the metric-based reopen rule held the door closed for <b>37 minutes</b> (Measured — staging).</td><td>Reopening now depends on the 5-second probe. CloudWatch is the fallback.</td></tr>
+    <tr><th scope="row">Burst B1, 7 Oct</th><td>The latency and CPU alarms fired <b>3–5 minutes after</b> the door had already closed, with CPU at 70–73% and no errors (Measured — staging).</td><td>While the probe is live, it alone closes the door. Late alarms no longer raise capacity a second time.</td></tr>
+    <tr><th scope="row">Burst B1b, 7 Oct</th><td>A policy change took about 35 s to reach the edge, so 30-second steps overlapped: <b>211 people got in within 170 seconds</b> (Measured — staging), before the probe could show the load of the previous step.</td><td>Step timing now accounts for edge propagation plus the waiting page's reload time.</td></tr>
+    <tr><th scope="row">Burst, 7 Oct</th><td>Three healthy tasks served pages in about 2 s with no errors. That is above the 1 s limit, so no probe counted as good and <b>0 of 660 waiting visitors got in for 7 minutes</b> (Measured — staging).</td><td>Capacity release: once the raised floor's tasks are running, one batch goes in even if pages are still slow. It happens once per raised floor.</td></tr>
+    <tr><th scope="row">Local simulation, 7 Oct</th><td>The queue window started at the moment of closing. <code>p</code> doubled over seconds in which nobody was waiting, then one wide step <b>let 128 people in at once</b> (Simulation).</td><td>The window now starts 35 seconds after the close, when the closed policy has reached the edge.</td></tr>
+    <tr><th scope="row">Burst B2, 7 Oct</th><td><b>74–81 visitors</b> on 4 tasks saw p95 of 0.3–0.6 s while <b>30 more were still waiting</b> (Measured — staging), because <code>p</code> doubled only every 90 seconds.</td><td>The median-based pace in section 05. I accepted pages of about 2 s at the peak in exchange for shorter waits. In the simulator the median wait for B2 fell from <b>474 s to 324 s</b> (Simulation, a different run from the staging figures above).</td></tr>
   </tbody>
 </table>
 </div>
@@ -534,38 +535,38 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 </table>
 </div>
 
-<h2 id="decisions"><span class="n">10</span>Key engineering decisions</h2>
+<h2 id="decisions"><span class="n">10</span>Decisions behind the design</h2>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:22%"><col style="width:26%"><col></colgroup>
   <thead><tr><th scope="col">Decision</th><th scope="col">Alternative I dropped</th><th scope="col">Reason</th></tr></thead>
   <tbody>
-    <tr><th scope="row">CloudFront Function with a key-value store</th><td>Lambda@Edge, or a check inside the application</td><td>About a millisecond per request, priced per million, no cold starts. Held visitors never reach a server. The 10 KB limit is tight; it also forced the gate to stay small enough to audit line by line.</td></tr>
+    <tr><th scope="row">CloudFront Function with a key-value store</th><td>Lambda@Edge, or a check inside the application</td><td>About a millisecond per request (Not verified), priced per million, no cold starts. Held visitors never reach a server. The 10 KB limit is tight; it also forced the gate to stay small enough to audit line by line.</td></tr>
     <tr><th scope="row">Probe every 5 s</th><td>CloudWatch alarms alone</td><td>The 37-minute hold on 5 Oct and the late alarms in B1. Probing through the CDN measures the same path visitors use.</td></tr>
     <tr><th scope="row">Slowness closes, 5xx alerts</th><td>Closing on an error rate</td><td>Errors in this store came mostly from deploys and dependencies. Neutral answers freeze the door instead of guessing.</td></tr>
     <tr><th scope="row">Arrival-time window</th><td>A random lottery, or a central queue</td><td>The lottery is unfair to early arrivals. A central queue needs a write per visitor. The window gives strict order at constant cost.</td></tr>
     <tr><th scope="row">Fail open</th><td>Fail closed</td><td>If the configuration cannot be read, requests go through, so a waiting room failure cannot take the store down.</td></tr>
     <tr><th scope="row">Command log with compare-and-set</th><td>The console writes the policy directly</td><td>Two operators can never silently overwrite each other, and every rejection has a recorded reason.</td></tr>
     <tr><th scope="row">Doubling from 5%</th><td>A fixed ramp, or reopening at once</td><td>Six steps reach 100%, and each step is small enough to read in the probes before the next one.</td></tr>
-    <tr><th scope="row">Cookie set by the origin</th><td>A viewer-response function</td><td>The viewer-response version passed 7 of 7 local cases, but the docs do not say whether it sees the ticket header that the viewer-request function added. I kept origin-set cookies until I verify that on the staging distribution.</td></tr>
+    <tr><th scope="row">Cookie set by the origin</th><td>A viewer-response function</td><td>The viewer-response version passed 7 of 7 local cases (Regression checks), but the docs do not say whether it sees the ticket header that the viewer-request function added. I kept origin-set cookies until I verify that on the staging distribution.</td></tr>
   </tbody>
 </table>
 </div>
 
-<h2 id="verification"><span class="n">11</span>How it is verified</h2>
+<h2 id="verification"><span class="n">11</span>What I tested</h2>
 <ul>
-  <li><b>264 automated tests</b> run on Node 22, the Lambda runtime. They cover ticket parsing, each gate branch, controller transitions, command validation, assertions on the synthesized CloudFormation templates and the console API's refusal paths.</li>
+  <li><b>264 automated tests</b> (Test count) run on Node 22, the Lambda runtime. They cover ticket parsing, each gate branch, controller transitions, command validation, assertions on the synthesized CloudFormation templates and the console API's refusal paths.</li>
   <li><b>A local end-to-end run</b> starts the gate, the controller on its normal cadence, DynamoDB Local with real transactions and the console API, then drives a full close, queue and reopen cycle.</li>
   <li><b>A burst simulator</b> plays hundreds of browser-like visitors that honour <code>Retry-After</code>. The B2 numbers in section 06 come from it.</li>
   <li><b>A review pass per phase.</b> Before each phase was merged I ran automated security and correctness review tools on its diff and fixed or rejected each finding myself. Two bugs they caught: a malformed command at the head of the log could block every command behind it, and a command row with a final status but no result fields could pass as applied. Both are fixed and covered by tests.</li>
 </ul>
 
 <h2 id="cost"><span class="n">12</span>Running cost</h2>
-<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo) from the AWS Price List API, before tax and free tier. All figures are estimates.</p>
+<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo) from the AWS Price List API, before tax and free tier. All figures are estimates (Estimate).</p>
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
-  <thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" class="num">USD / month</th></tr></thead>
+  <thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" class="num">USD / month (Estimate)</th></tr></thead>
   <tbody>
     <tr><th scope="row">Controller (Lambda, Arm, 256 MB)</th><td>Running about 55 s of every minute to probe every 5 s: ≈ 602,000 GB-s at $0.0000133 per GB-s</td><td class="num">≈ 8.05</td></tr>
     <tr><th scope="row">CloudWatch</th><td>9 alarms (≈ 13 metric units at $0.10), 3 custom metrics at $0.30, up to ≈ 350,000 metric reads at $0.01 per 1,000</td><td class="num">≈ 5.70</td></tr>
@@ -580,7 +581,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <div class="table-wrap">
 <table>
   <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
-  <thead><tr><th scope="col">Usage-based</th><th scope="col">Basis</th><th scope="col" class="num">USD</th></tr></thead>
+  <thead><tr><th scope="col">Usage-based</th><th scope="col">Basis</th><th scope="col" class="num">USD (Estimate)</th></tr></thead>
   <tbody>
     <tr><th scope="row">Gate decisions</th><td>Per million viewer requests: function executions at $0.10 per million (first 2 million free) plus 2–3 edge store reads each</td><td class="num">≈ 0.20 / M</td></tr>
     <tr><th scope="row">A crowd waiting</th><td>10,000 people held for one hour reload every 15–30 s, about 1.6 million edge responses, including CDN request fees</td><td class="num">≈ 3–5</td></tr>
