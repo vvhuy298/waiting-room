@@ -92,8 +92,9 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <body>
 <main class="wrap">
 
-<p class="eyebrow">Technical proposal · Edge traffic control</p>
+<p class="eyebrow">Engineering case study · Edge traffic control</p>
 <h1>An automated waiting room at the CDN edge</h1>
+<p class="note" style="margin:0 0 14px"><b>Status:</b> Staging-tested: burst tests on a staging CloudFront stack and a local simulator. Not yet released to production.</p>
 <p class="lede">I designed and built this waiting room for an online store that sells in timed drops. A CloudFront Function decides every request at the edge in about a millisecond. A Lambda controller probes the store every five seconds and opens or closes the door. Operators change the day-to-day settings from a console, with no deploy.</p>
 
 <section class="stats" aria-label="Key figures">
@@ -556,7 +557,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <li><b>264 automated tests</b> run on Node 22, the Lambda runtime. They cover ticket parsing, each gate branch, controller transitions, command validation, assertions on the synthesized CloudFormation templates and the console API's refusal paths.</li>
   <li><b>A local end-to-end run</b> starts the gate, the controller on its normal cadence, DynamoDB Local with real transactions and the console API, then drives a full close, queue and reopen cycle.</li>
   <li><b>A burst simulator</b> plays hundreds of browser-like visitors that honour <code>Retry-After</code>. The B2 numbers in section 06 come from it.</li>
-  <li><b>A review pass per phase.</b> Before each phase was merged I ran automated security and correctness reviews on its diff (AI code reviewers) and fixed or rejected each finding. Two bugs they caught: a malformed command at the head of the log could block every command behind it, and a command row with a final status but no result fields could pass as applied. Both are fixed and covered by tests.</li>
+  <li><b>A review pass per phase.</b> Before each phase was merged I ran automated security and correctness review tools on its diff and fixed or rejected each finding myself. Two bugs they caught: a malformed command at the head of the log could block every command behind it, and a command row with a final status but no result fields could pass as applied. Both are fixed and covered by tests.</li>
 </ul>
 
 <h2 id="cost"><span class="n">12</span>Running cost</h2>
@@ -605,7 +606,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <li><b>Viewer-response cookies.</b> Moving cookie issuance to a viewer-response function would remove the middleware, once I confirm on the staging distribution that it sees the header the gate adds.</li>
 </ul>
 
-<footer>Edge waiting room · technical proposal · © 2026 Huy Văn · CC BY 4.0</footer>
+<footer>Edge waiting room · engineering case study · © 2026 Huy Văn · CC BY 4.0</footer>
 </main>
 
 </body>

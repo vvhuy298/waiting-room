@@ -4,16 +4,18 @@
 
 **A waiting room for flash sales that decides each request at the CDN edge and closes within seconds of the store slowing down.**
 
-[Read the full technical proposal →](https://vvhuy298.github.io/waiting-room/)
+[Read the engineering case study →](https://vvhuy298.github.io/waiting-room/)
 
 ![Probe every 5 s](https://img.shields.io/badge/probe-every%205%20s-eb6c36?style=flat-square)
 ![Edge logic under 10 KB](https://img.shields.io/badge/edge%20logic-%3C10%20KB-2d3142?style=flat-square)
 ![Tests 264](https://img.shields.io/badge/tests-264-2f6f4e?style=flat-square)
-![Fixed cost about 23 USD per month](https://img.shields.io/badge/fixed%20cost-~%2423%2Fmonth-4f5d75?style=flat-square)
+![Estimated fixed cost about 23 USD per month](https://img.shields.io/badge/est.%20fixed%20cost-~%2423%2Fmonth-4f5d75?style=flat-square)
 
 </div>
 
 ---
+
+**Status:** Staging-tested: burst tests on a staging CloudFront stack and a local simulator. Not yet released to production.
 
 > I designed and built this system for an online store that sells in timed drops, and tested it on a staging stack. This repository holds the public write-up: architecture, design decisions, staging results and cost. The source code and customer details are not published.
 
@@ -72,7 +74,7 @@ Each held visitor carries a signed cookie with the second they started waiting. 
 - **264 automated tests** on Node 22 covering ticket parsing, each gate branch, controller transitions, command validation, CloudFormation template assertions and the console API's refusal paths.
 - **Local end-to-end run** with the gate, the controller on its normal cadence, DynamoDB Local transactions and the console API.
 - **Burst simulator** of browser-like visitors that honour `Retry-After`.
-- **Automated security and correctness reviews on each phase's diff**, run by me with AI code reviewers. Two bugs they caught: a malformed command could block every command queued behind it, and a forged final status could pass as applied. Both are fixed and covered by tests.
+- **Automated security and correctness reviews on each phase's diff**, which I ran myself with automated review tools and triaged finding by finding. Two bugs they caught: a malformed command could block every command queued behind it, and a forged final status could pass as applied. Both are fixed and covered by tests.
 
 ## Cost
 
@@ -94,7 +96,7 @@ Each additional site adds about $16.5 per month. Usage costs about $0.20 per mil
 
 | Path | What |
 |---|---|
-| [`docs/index.html`](docs/index.html) | The full technical proposal, published with GitHub Pages |
+| [`docs/index.html`](docs/index.html) | The full engineering case study, published with GitHub Pages |
 | [`docs/diagrams/`](docs/diagrams) | Diagram images used above |
 
 ---
