@@ -21,6 +21,10 @@
 
 **My role:** I designed and built the edge gate, the controller, the infrastructure code, the console and the burst simulator, and I ran the staging burst tests. The full list is in [My role](https://vvhuy298.github.io/waiting-room/#role).
 
+## Update note / Version scope
+
+The [case study](https://vvhuy298.github.io/waiting-room/) focuses on the browser-based operations console. The **Operator CLI** in my CV handles deployment, cutover and rollback: it checks the AWS account, binds each apply to its dry-run plan and uses request IDs to track operations. For existing stacks, resource naming follows the legacy rules to preserve deployed names. Test counts are **264 unit/synth tests**, plus **2 DynamoDB integration tests** run and counted separately.
+
 ## Why the store needed it
 
 When a drop opens, thousands of people arrive within seconds. In a staging load test one container of PHP workers saturated at about **16 requests per second**, CPU stayed at 100% for roughly two minutes, and p95 latency reached **5.2 s** (Baseline, staging load test) before the first version of the waiting room closed the door. That version decided from CloudWatch metrics, which arrive one to three minutes late.
