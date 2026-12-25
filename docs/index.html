@@ -18,31 +18,31 @@
 }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.7 var(--sans); overflow-wrap: break-word; }
-.wrap { max-width: 1100px; margin: 0 auto; padding: 56px 24px 72px; }
+.wrap { max-width: 1108px; margin: 0 auto; padding: 56px 24px 72px; }
 .eyebrow { font: 500 11px/1.4 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
-h1 { font: 400 clamp(34px, 5vw, 54px)/1.08 var(--serif); letter-spacing: -.02em; margin: 0 0 18px; max-width: 20ch; }
-.lede { font-size: 19px; line-height: 1.6; color: var(--muted); max-width: 62ch; margin: 0 0 36px; }
+h1 { font: 400 clamp(34px, 5vw, 54px)/1.08 var(--serif); letter-spacing: -.02em; margin: 0 0 18px; }
+.lede { font-size: 19px; line-height: 1.6; color: var(--muted); margin: 0 0 36px; }
 h2 { font: 400 32px/1.15 var(--serif); letter-spacing: -.01em; margin: 72px 0 8px; display: flex; gap: 14px; align-items: baseline; }
 h2 .n { font: 500 12px var(--mono); letter-spacing: .12em; color: var(--accent); }
 h3 { font: 600 17px/1.4 var(--sans); margin: 28px 0 8px; }
-p { margin: 0 0 14px; max-width: 72ch; }
+p { margin: 0 0 14px; text-wrap: pretty; }
 .sub { color: var(--muted); margin-bottom: 22px; }
-ul { margin: 0 0 16px; padding-left: 20px; max-width: 72ch; }
+ul { margin: 0 0 16px; padding-left: 20px; }
 li { margin: 0 0 8px; }
 code, .mono { font-family: var(--mono); font-size: .88em; }
 code { background: var(--paper-2); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
 pre { font: 13px/1.6 var(--mono); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; }
 b, strong { font-weight: 600; }
 
-.stats { display: grid; grid-template-columns: 1.4fr 1.2fr 0.9fr 0.9fr; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
 .stat { padding: 18px 20px; border-left: 1px solid var(--rule); }
 .stat:first-child { border-left: 0; }
 .stat .v { font: 400 36px/1 var(--serif); letter-spacing: -.02em; }
 .stat .v.accent { color: var(--accent); }
 .stat .k { font: 500 10px/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
 
-.cards { display: grid; gap: 14px; grid-template-columns: 1.1fr 1fr 0.9fr; margin: 18px 0; }
-.cards.two { grid-template-columns: 1.1fr 0.9fr; }
+.cards { display: grid; gap: 14px; grid-template-columns: repeat(3, 1fr); margin: 18px 0; }
+.cards.two { grid-template-columns: 1fr 1fr; }
 .card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 20px; }
 .card h3 { margin: 0 0 6px; display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .card p, .card li { font-size: 15px; }
@@ -55,8 +55,8 @@ figure { margin: 22px 0 10px; }
 .diagram-container { width: 100%; overflow-x: auto; background: var(--paper); border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
 .diagram-container svg { display: block; width: 100%; }
 .scroll-hint { display: none; font: 500 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--soft); margin: 0 0 6px; }
-@media (max-width: 1100px) { .scroll-hint { display: block; } }
-figcaption { font: italic 400 16px/1.5 var(--serif); color: var(--muted); margin-top: 10px; max-width: 80ch; }
+@media (max-width: 1107px) { .scroll-hint { display: block; } }
+figcaption { font: italic 400 16px/1.5 var(--serif); color: var(--muted); margin-top: 10px; }
 
 .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; margin: 18px 0; }
 table { border-collapse: collapse; width: 100%; font-size: 14.5px; line-height: 1.6; }
@@ -65,8 +65,8 @@ thead th { border-top: 0; font: 500 10.5px/1.5 var(--mono); letter-spacing: .1em
 th[scope=row] { font-weight: 600; }
 td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 tr.total td, tr.total th { font-weight: 600; border-top: 1px solid var(--rule-solid); }
-.note { font-size: 13.5px; color: var(--soft); max-width: 80ch; }
-.callout { border-left: 2px solid var(--accent); padding: 4px 0 4px 18px; margin: 22px 0; font: italic 400 21px/1.45 var(--serif); color: var(--ink); max-width: 60ch; }
+.note { font-size: 13.5px; color: var(--soft); }
+.callout { border-left: 2px solid var(--accent); padding: 4px 0 4px 18px; margin: 22px 0; font: italic 400 21px/1.45 var(--serif); color: var(--ink); }
 footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule); font: 12px var(--mono); color: var(--soft); }
 
 @media (max-width: 860px) {
@@ -102,7 +102,7 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <div class="stat"><div class="v accent">26.5 → 0.48 s</div><div class="k">Page p95 · 500 people in 5 s</div></div>
   <div class="stat"><div class="v">1,715 → 0</div><div class="k">Failures · 800 people in 3 s</div></div>
   <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Gate code at the edge</div></div>
-  <div class="stat"><div class="v">≈ $23</div><div class="k">Per month, first site · Estimate</div></div>
+  <div class="stat"><div class="v">≈ $23</div><div class="k">Per month · Estimate</div></div>
 </section>
 <p class="note" style="margin-top:12px">Measured on staging, before and after seats. The controller also changed in between, and more than half of the visitors were still waiting at the end.</p>
 
