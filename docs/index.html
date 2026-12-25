@@ -34,7 +34,7 @@ code { background: var(--paper-2); padding: 1px 5px; border-radius: 3px; overflo
 pre { font: 13px/1.6 var(--mono); background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; }
 b, strong { font-weight: 600; }
 
-.stats { display: grid; grid-template-columns: 1.15fr 1fr 1fr 0.9fr 1.05fr; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
+.stats { display: grid; grid-template-columns: 1.4fr 1.2fr 0.9fr 0.9fr; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
 .stat { padding: 18px 20px; border-left: 1px solid var(--rule); }
 .stat:first-child { border-left: 0; }
 .stat .v { font: 400 36px/1 var(--serif); letter-spacing: -.02em; }
@@ -80,6 +80,8 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   .wrap { padding: 32px 16px 48px; }
   h2 { font-size: 27px; margin-top: 56px; }
   .lede { font-size: 17px; }
+  .stat { padding: 16px 14px; }
+  .stat .v { font-size: 27px; }
 }
 @media print {
   body { background: #fff; }
@@ -95,33 +97,19 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
 <p class="eyebrow">Engineering case study · Edge traffic control</p>
 <h1>An automated waiting room at the CDN edge</h1>
 <p class="note" style="margin:0 0 14px"><b>Status:</b> Staging-tested: load tests on a staging CloudFront stack with one site, plus a local simulator. Not yet released to production.</p>
-<p class="lede">I designed and built this waiting room for an online store that sells in timed drops, then turned it into a platform where a new site needs one config file and a small integration in its app. A CloudFront Function decides at the edge who gets in. A Lambda controller probes the store every five seconds and opens or closes the door. An optional cap inside the store limits how many people shop at once. Operators change the day-to-day settings from a console, with no deploy.</p>
-<p class="note" style="margin:0 0 14px"><b>My role:</b> I designed and built this system: the edge gate, the controller, the seat cap inside the store, the infrastructure code, the console, the operator CLI and the load-test tools. I also ran the staging load tests and made each change listed in section 06. The full list is in <a href="#role">My role</a>.</p>
-
+<p class="lede">A waiting room for online stores that sell in timed drops. It holds the crowd at the CDN edge, closes when the store slows down, and reopens by itself.</p>
 <section class="stats" aria-label="Key figures">
-  <div class="stat"><div class="v accent">5 s</div><div class="k">Probe interval · Design target</div></div>
-  <div class="stat"><div class="v">0</div><div class="k">Failed requests of 460,924 in 8 load tests · Measured — staging</div></div>
-  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Edge decision logic · Measured — local</div></div>
-  <div class="stat"><div class="v">466</div><div class="k">Automated tests · Test count, Node 22</div></div>
-  <div class="stat"><div class="v">≈ $23</div><div class="k">Fixed cost / month, first site · Estimate</div></div>
+  <div class="stat"><div class="v accent">26.5 → 0.48 s</div><div class="k">Page p95 · 500 people in 5 s</div></div>
+  <div class="stat"><div class="v">1,715 → 0</div><div class="k">Failures · 800 people in 3 s</div></div>
+  <div class="stat"><div class="v">&lt;10 KB</div><div class="k">Gate code at the edge</div></div>
+  <div class="stat"><div class="v">≈ $23</div><div class="k">Per month, first site · Estimate</div></div>
 </section>
+<p class="note" style="margin-top:12px">Measured on staging, before and after seats. The controller also changed in between, and more than half of the visitors were still waiting at the end.</p>
 
-<h2 id="problem"><span class="n">01</span>Why the store needed it</h2>
-<p>When a drop opens, thousands of people arrive within seconds. The store runs on a load balancer, a few containers of PHP workers and a database, and that stack has a hard ceiling. In a staging load test one container saturated at about <b>16 requests per second</b>. CPU stayed at 100% for roughly two minutes and p95 latency reached <b>5.2 s</b> (Baseline: staging load test, one container of PHP workers) before the first version of the waiting room closed the door.</p>
-<p>That first version decided from CloudWatch metrics, which arrive one to three minutes late. Autoscaling has the same delay problem from the other side: new containers take minutes to come up, and the spike is over in seconds. So the waiting room has to react to request latency measured right now.</p>
+<h2 id="problem"><span class="n">01</span>Problem</h2>
+<p>One container of the store saturates at about 16 requests per second. A drop brings thousands of people in seconds, while metrics lag by 1–3 minutes and new containers take minutes to start.</p>
 
-<h2 id="goals"><span class="n">02</span>Design goals</h2>
-<ul>
-  <li><b>Fail open.</b> If the gate cannot read its own settings, it lets traffic through.</li>
-  <li><b>Visitors held at the gate cost the origin nothing.</b> The gate decision and the waiting page both run at the edge.</li>
-  <li><b>First come, first served.</b> While the door reopens automatically, order is set by the second a visitor started waiting, and refreshing or opening more tabs does not move anyone up. A manual partial opening draws lots instead.</li>
-  <li><b>People already inside keep shopping.</b> The gate holds back only people without a ticket, and payment-provider callbacks always pass. With seats on, someone idle for two minutes can lose their seat.</li>
-  <li><b>Non-engineers can run it.</b> The normal state is automatic, and every command sent from the console is recorded with the operator's name.</li>
-  <li><b>A new site needs no new platform code.</b> Whatever differs between sites lives in one validated file per site. The app itself still needs the small integration in section 03.</li>
-</ul>
-
-<h2 id="architecture"><span class="n">03</span>Architecture</h2>
-<p class="sub">The edge side only reads. A single controller measures the store and writes the policy. The two sides share a replicated edge key-value store, so a request never waits on a call to the controller.</p>
+<h2 id="architecture"><span class="n">02</span>Architecture</h2>
 <figure>
 <p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
 <div class="diagram-container">
@@ -276,17 +264,22 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="840" y="540" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Async / side effect</text>
 </svg>
 </div>
-<figcaption>If the controller stops, the gate keeps applying the last policy in the edge store. An open door stays open, and a closed one stays closed until the controller returns or an operator steps in.</figcaption>
 </figure>
 <div class="cards">
-  <div class="card"><h3><span class="dot accent"></span>Edge gate</h3><p>A CloudFront Function (JavaScript runtime 2.0) on every viewer request except static files. It checks HMAC-signed cookies with a constant-time compare, applies the policy and renders the waiting page itself. The platform allows 10 KB of code. The build minifies the gate and fails if the output passes 10,000 bytes; for a site with three static paths it measures about 9,800 (Measured — local).</p></div>
-  <div class="card"><h3><span class="dot accent"></span>Controller</h3><p>A Lambda function with reserved concurrency 1, so only one copy can write. A schedule starts it every minute. Each run probes the store every 5 seconds until its 55-second deadline. A CloudWatch alarm can also start a run right away.</p></div>
-  <div class="card"><h3><span class="dot"></span>State</h3><p>DynamoDB with point-in-time recovery holds the control item, the saved settings and a command log. Every write is a compare-and-set on a revision number, so two decisions can never overwrite each other.</p></div>
+  <div class="card"><h3><span class="dot accent"></span>Gate</h3><p>Checks signed tickets and serves the waiting page at the edge.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Controller</h3><p>Probes the store every 5 seconds and sets how many get in.</p></div>
+  <div class="card"><h3><span class="dot"></span>Console</h3><p>Operators change settings without a deploy.</p></div>
 </div>
-<div class="card"><h3><span class="dot ink"></span>What the store application has to change</h3><p>The gate signs a ticket and passes it to the origin in a request header (<code>x-waiting-room-permit</code>). A small Laravel middleware copies it into a <code>Secure</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie on successful GET responses. A single-page app needs one more handler: when an API call gets the gate's 503 answer, the browser moves to the waiting page. The site owner also lists every server-to-server callback, such as payment notifications, so those pass while the door is closed. The seat cap in section 08 is optional.</p><p>I also built a version where a viewer-response function sets the cookie at the edge, and it passed 7 of 7 local cases (Regression checks). I kept the middleware because the CloudFront docs do not say whether a viewer-response function sees a header that the viewer-request function added on the same request. My burst tests ran on the real staging distribution, but this check needs a second function attached there, so the middleware stays until I have run it.</p></div>
 
-<h2 id="request-path"><span class="n">04</span>The request path</h2>
-<p class="sub">Every viewer request runs through these checks in order. The first one that matches decides the request.</p>
+<h2 id="hard-problems"><span class="n">03</span>Hard problems</h2>
+<div class="cards two">
+  <div class="card"><h3><span class="dot accent"></span>Fair order without a database</h3><p>A signed cookie holds the second each visitor started waiting. The controller publishes a time window, and the edge lets in whoever falls inside it. No write per visitor.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>A crowd faster than the door</h3><p>The door needs about 14 seconds to close, and 500 people arrive in 5. One atomic Redis script counts seats before the store framework starts.</p></div>
+  <div class="card"><h3><span class="dot"></span>Metrics that arrive too late</h3><p>CloudWatch runs 1–3 minutes behind. A signed probe passes the closed door every 5 seconds and times the real store.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Two operators, one setting</h3><p>Each settings change carries the revision it was based on. If someone else saved first, the change is refused with a reason.</p></div>
+</div>
+
+<h2 id="request-path"><span class="n">04</span>Request path</h2>
 <figure>
 <p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
 <div class="diagram-container">
@@ -394,20 +387,9 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="516" y="656" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Held at the edge</text>
 </svg>
 </div>
-<figcaption>Ticket holders are checked before anything that depends on load, so people already shopping are not affected when the door closes.</figcaption>
 </figure>
-<ul>
-  <li><b>Static files skip the gate.</b> Images, scripts, styles and fonts go through separate CDN cache behaviors without the gate. A small function there only strips internal headers and refuses path tricks.</li>
-  <li><b>Client copies of internal headers are dropped.</b> The gate deletes any <code>x-waiting-room-*</code> and forwarded-for headers before it decides anything. The CDN proves itself to the origin with a secret header, and a WAF rule on the load balancer rejects requests without it. The cutover command adds that rule, with an exception for the allowlisted office networks. Any other site has to add its own.</li>
-  <li><b>Old browsers and in-app web views still get the waiting page.</b> When <code>Sec-Fetch-Mode</code> is missing, a GET that accepts <code>text/html</code> counts as a page load. API calls get a small JSON answer (<code>waiting_room: true</code>) that the front end shows as a message.</li>
-  <li><b>Retries are spread out.</b> <code>Retry-After</code> is a random value between 15 and 30 seconds, so a crowd that was turned away comes back over a quarter of a minute instead of in one wave.</li>
-  <li><b>Shoppers coming back from a payment page get a new ticket.</b> Their old one may have expired while they were away. A whitelist line can name the kinds of arrival it expects, using the browser's <code>Sec-Fetch-Site</code> values. A matching page load without a valid ticket is offered a fresh one, and the store sets it only when it redirects within its own site. A script can fake that header, so this gives no protection against bots.</li>
-  <li><b>Each site can have its own waiting page.</b> The page inside the function is the fallback. If the site has published a design, the browser loads it from a storage bucket through the CDN and shows it instead. If the design does not arrive within one second, the built-in page appears and keeps retrying as usual.</li>
-  <li><b>The probe reaches the origin while the door is closed.</b> On a site's main probe page the controller's request carries a signature that is valid for 30 seconds and only for a GET on that page. On the other vetted pages it carries a ticket that lasts 10 minutes. The default cache behavior has caching disabled, so the probe always times the origin itself.</li>
-</ul>
 
-<h2 id="control-loop"><span class="n">05</span>The control loop</h2>
-<p class="sub">The door is one number, <code>p</code>: the share of new visitors let in. The controller moves it with a small state machine.</p>
+<h2 id="control-loop"><span class="n">05</span>Control loop</h2>
 <figure>
 <p class="scroll-hint" aria-hidden="true">Scroll sideways to see the full diagram →</p>
 <div class="diagram-container">
@@ -456,220 +438,87 @@ footer { margin-top: 72px; padding-top: 16px; border-top: 1px solid var(--rule);
   <text x="60" y="436" fill="#4f5d75" font-size="15" font-style="italic" font-family="'Instrument Serif', serif">An unclear probe answer, neither fast nor slow, freezes the door where it is.</text>
 </svg>
 </div>
-<figcaption>Closing takes two slow probes and reopening goes step by step, because closing late can take the store down while reopening slowly only adds wait time.</figcaption>
 </figure>
-<h3>Closing</h3>
-<p>Every 5 seconds the controller fetches the probe page through the CDN and times it to the response headers. Any answer slower than the page's limit counts as slow; the default page uses 1,000 ms, which is also the request timeout. Gateway errors (502, 503, 504) and timeouts count as slow too. Two slow answers in a row set <code>p</code> to 0 and raise the minimum task count in the same step. If the store was almost idle and the first slow answer is a timeout, the controller asks for a third one, so a single dropped connection on a quiet site does not close the door.</p>
-<p>While the probe has a result from the last 15 seconds, it alone decides when to close. CloudWatch CPU, memory and p95 latency close the door only when the probe has gone quiet.</p>
-<h3>Reopening</h3>
-<p>After 30 seconds of good probes, and once the extra tasks are running, the door reopens at 5% and doubles: 5, 10, 20, 40, 80%. The pace comes from the median of the last six probes:</p>
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>Close</h3><p>Two slow probes close the door and raise the minimum task count.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Reopen</h3><p>5% to 80% by doubling, then batches. Oldest visitors first.</p></div>
+  <div class="card"><h3><span class="dot"></span>Errors</h3><p>Application errors alert people and leave the door alone.</p></div>
+</div>
+
+<h2 id="seats"><span class="n">06</span>Seats: a cap on people inside</h2>
+<p>The edge cannot count who is inside, so an optional check in the store does: <code style="white-space:nowrap">people inside ≤ K × running tasks</code>.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Load test on staging</th><th scope="col">Gate only, 8–9 Dec</th><th scope="col">Gate and seats, 21 Dec</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">500 people in 5 s</th><td>700 timeouts, p95 26.5 s</td><td><b>0 failures, p95 483 ms</b>, 420 still waiting</td></tr>
+    <tr><th scope="row">800 people in 3 s</th><td>1,715 failures, p95 16.1 s</td><td><b>0 failures, p95 354 ms</b>, 431 still waiting</td></tr>
+    <tr><th scope="row">45-minute peak, 500 people</th><td>0 failures, p95 5.75 s</td><td><b>0 failures, p95 477 ms</b>, 420 still waiting</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">A failure is a server error or a timeout; being asked to wait is not. Staging holds 80 people (4 tasks × 20). A gate-only repeat of the first test had no timeouts, with a p95 of 23.1 s.</p>
+
+<h2 id="platform"><span class="n">07</span>One platform, many sites</h2>
+<div class="cards">
+  <div class="card"><h3><span class="dot accent"></span>One file per site</h3><p>A new site needs one config file and a small integration in its app.</p></div>
+  <div class="card"><h3><span class="dot ink"></span>Guarded CLI</h3><p>Checks the AWS account and shows each change before it deploys.</p></div>
+  <div class="card"><h3><span class="dot"></span>Command log</h3><p>Every console command has an operator name and a result.</p></div>
+</div>
+
+<h2 id="staging"><span class="n">08</span>What the tests changed</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Found on staging</th><th scope="col">Fix</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Late metrics kept the door closed for 37 minutes</th><td>Reopen on the 5-second probe</td></tr>
+    <tr><th scope="row">0 of 660 people got in for 7 minutes</th><td>Let one batch in once new tasks are up</td></tr>
+    <tr><th scope="row">80–92 people entered within 45 s at the last step</th><td>Release in batches above 80%</td></tr>
+    <tr><th scope="row">Almost all of 500 people were in before the door could close</th><td>Seats</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="decisions"><span class="n">09</span>Key decisions</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Choice</th><th scope="col">Instead of</th><th scope="col">Why</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">CloudFront Function</th><td>Lambda@Edge</td><td>No cold starts; held visitors never reach a server</td></tr>
+    <tr><th scope="row">5-second probe</th><td>CloudWatch alarms</td><td>Alarms came 3–5 minutes late</td></tr>
+    <tr><th scope="row">Arrival-time window</th><td>Lottery or central queue</td><td>Fair order without a write per visitor</td></tr>
+    <tr><th scope="row">Fail open</th><td>Fail closed</td><td>Unreadable settings must not block the store</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="cost"><span class="n">10</span>Running cost</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Item</th><th scope="col" class="num">USD / month, estimate</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Controller</th><td class="num">≈ 8.05</td></tr>
+    <tr><th scope="row">CloudWatch</th><td class="num">≈ 5.60</td></tr>
+    <tr><th scope="row">Console, shared by all sites</th><td class="num">≈ 6.50</td></tr>
+    <tr><th scope="row">Secrets, database, logs</th><td class="num">≈ 2.70</td></tr>
+    <tr class=total><th scope="row">Total, first site</th><td class="num">≈ 23</td></tr>
+    <tr><th scope="row">Each extra site</th><td class="num">≈ 16.50</td></tr>
+    <tr><th scope="row">Seats, per site</th><td class="num">up to ≈ 5</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Tokyo on-demand prices, before tax and free tier.</p>
+
+<h2 id="role"><span class="n">11</span>My role</h2>
+<p>I designed and built all of it: gate, controller, seats, infrastructure code, console, CLI and load-test tools. I also ran the staging tests.</p>
+
+<h2 id="limits"><span class="n">12</span>Limits</h2>
 <ul>
-  <li>Median at or below 30% of the page's limit means the store has room. Steps below 40% run every 35 seconds and larger steps every 65 seconds.</li>
-  <li>Otherwise each step waits 90 seconds.</li>
-</ul>
-<p>The 35 and 65 come from measurements. A new policy took about 35 seconds to reach the edge in the staging bursts (Measured — staging), and the waiting page reloads within 30 seconds, so after 65 seconds a step's load is visible in the probes before the next step goes out.</p>
-<p>At 80% the doubling stops. The controller calls the rest of the line in batches, at most 65 seconds apart, and opens fully once the line has stayed caught up for 180 seconds. While CPU is at or above the CPU limit, 60% by default, the door does not step up to 80%, no batch goes out and the 180 seconds start again.</p>
-<h3>Server errors alert people and leave the door alone</h3>
-<p>In this store, bursts of 5xx came from deploys and broken dependencies far more often than from traffic. Closing on them would turn away healthy visitors and fix nothing. Answers that are neither fast, slow nor a gateway error are classed as neutral. A neutral answer freezes <code>p</code>, resets the healthy streak after 15 seconds, and sends an alert if it lasts a minute.</p>
-<h3>Scale on close, and stepping aside</h3>
-<p>The controller records the service's minimum and maximum before it raises anything, and the floor it wrote. On every run it reads the live scaling target. If the maximum changed, or the minimum matches neither the floor nor the value it still owns, someone changed capacity by hand. The controller then stops touching capacity and alerts, until an operator hands control back. In automatic mode it releases its floor only after the door is fully open, the edge has confirmed the open policy and load has been low for five minutes in a row.</p>
-<h3>One writer, even when alarms fire</h3>
-<p>A scheduled run is busy for about 55 seconds of each minute. An alarm that fires during that time is throttled by the concurrency limit, which is harmless because the running loop is already probing. An alarm that fires in the gap starts a run at once. Every write also checks the revision number, so an overlap could not apply two decisions.</p>
-
-<h2 id="staging"><span class="n">06</span>What changed during the staging runs</h2>
-<p class="sub">Most of the rules above came from load tests on the staging stack in October and December 2026. Each row is a test, what went wrong, and what I changed.</p>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:17%"><col style="width:38%"><col></colgroup>
-  <thead><tr><th scope="col">Test</th><th scope="col">What happened</th><th scope="col">What I changed</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Burst, 5 Oct</th><td>The 4 new tasks were already answering. CloudWatch p95 still read 14–18 s and the alarms lagged, so the metric-based reopen rule held the door closed for <b>37 minutes</b> (Measured — staging).</td><td>Reopening now depends on the 5-second probe. CloudWatch is the fallback.</td></tr>
-    <tr><th scope="row">Burst B1, 7 Oct</th><td>The latency and CPU alarms fired <b>3–5 minutes after</b> the door had already closed, with CPU at 70–73% and no errors (Measured — staging).</td><td>While the probe is live, it alone closes the door. Late alarms no longer raise capacity a second time.</td></tr>
-    <tr><th scope="row">Burst B1b, 7 Oct</th><td>A policy change took about 35 s to reach the edge, so 30-second steps overlapped: <b>211 people got in within 170 seconds</b> (Measured — staging), before the probe could show the load of the previous step.</td><td>Step timing now accounts for edge propagation plus the waiting page's reload time.</td></tr>
-    <tr><th scope="row">Burst, 7 Oct</th><td>Three healthy tasks served pages in about 2 s with no errors. That is above the 1 s limit, so no probe counted as good and <b>0 of 660 waiting visitors got in for 7 minutes</b> (Measured — staging).</td><td>Capacity release: once the raised floor's tasks are running, one batch goes in even if pages are still slow. It happens once per raised floor.</td></tr>
-    <tr><th scope="row">Local simulation, 7 Oct</th><td>The queue window started at the moment of closing. <code>p</code> doubled over seconds in which nobody was waiting, then one wide step <b>let 128 people in at once</b> (Simulation).</td><td>The window now starts 35 seconds after the close, when the closed policy has reached the edge.</td></tr>
-    <tr><th scope="row">Burst B2, 7 Oct</th><td><b>74–81 visitors</b> on 4 tasks saw p95 of 0.3–0.6 s while <b>30 more were still waiting</b> (Measured — staging), because <code>p</code> doubled only every 90 seconds.</td><td>The median-based pace in section 05. I accepted pages of about 2 s at the peak in exchange for shorter waits. In the simulator the median wait for B2 fell from <b>474 s to 324 s</b> (Simulation, a different run from the staging figures above).</td></tr>
-    <tr><th scope="row">500 arrivals in 5 s, 8 Dec</th><td>Nearly everyone was inside before the door could close. <b>700 requests timed out</b> and page p95 reached <b>26.5 s</b> (Measured — staging).</td><td>A cap on the number of people inside, enforced by the store itself: the seats in section 08.</td></tr>
-    <tr><th scope="row">Load tests, 9 Dec</th><td>The step from 80% to 100% let <b>80–92 waiting visitors in within 45 seconds</b>. The extra tasks were also given back the moment the door was fully open, with CPU at <b>88%</b> (Measured — staging).</td><td>Batches above 80%, and five quiet minutes before any capacity goes back. I then wrote a simulator that runs the real controller on a virtual clock. The old code reproduces both faults in it.</td></tr>
-    <tr><th scope="row">Seat store connections, Dec</th><td>The 0.1 s connection limit also covered the TLS handshake, so some handshakes to the seat store failed. The client then left a half-open socket in its pool, and the next request on that worker failed too.</td><td>The limit is now 1 second, and a socket whose handshake fails is closed at once. The eight tests on 21 Dec logged <b>no seat store failure</b> (Measured — staging).</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h2 id="tickets"><span class="n">07</span>Tickets and fair order</h2>
-<p>An admission is a signed cookie, so any edge location can check it without shared state:</p>
-<pre>p2.&lt;born&gt;.&lt;issued&gt;.&lt;expires&gt;.&lt;key-id&gt;.&lt;HMAC-SHA256, base64url&gt;</pre>
-<ul>
-  <li><b>Renewal while active.</b> A GET renews the ticket once a fifth of its life has passed. <code>born</code> never changes, so one admission lasts at most three hours.</li>
-  <li><b>A queue cookie can never pass as a ticket.</b> It uses the same format with a different MAC prefix.</li>
-  <li><b>Key rotation does not log anyone out.</b> Each cookie names its key id. New keys sign, and old keys keep verifying until they are retired.</li>
-  <li><b>Shortening the ticket length only affects new tickets.</b> The three-hour and two-hour caps are constants in the gate, so tickets that are already signed keep their expiry.</li>
-</ul>
-<h3>How <code>p</code> becomes a window</h3>
-<p>A held visitor's queue cookie records the second they started waiting. While the door reopens, the controller publishes a window <code>revision.from.until</code>, and the gate lets in anyone whose start second is inside it. The edge cannot count people, so <code>p</code> is applied to seconds of the line. Each step moves <code>until</code> forward by the smaller of two amounts, and never past the present:</p>
-<pre>step = min( 10 s × p / 5% ,  p × (now − until) )</pre>
-<p>The first term caps a step at 10 seconds of arrivals at 5%, 20 at 10%, and so on. The second ties the step to how much of the line is still waiting, so a short line is not over-released. In the batches above 80% the second term is everyone still waiting. Arrivals are uneven, so 5% of the seconds is not exactly 5% of the people. I accepted that: the probe runs every 5 seconds and pauses or closes the door if a step lets in more than the store can take. Exact head counts need a shared store and a write per request, which the edge does not have. That job belongs to the seat cap in the next section.</p>
-<p>The queue key carries the policy revision. Edge locations can briefly hold different versions, so the gate accepts a window up to five revisions away from the policy it read. Inside a round <code>until</code> only grows, so a stale window lets in fewer people, never more.</p>
-
-<h2 id="seats"><span class="n">08</span>Seats: a cap on people inside</h2>
-<p class="sub">The gate controls how fast people come in, and it cannot count who is already there. For a crowd that lands within a few seconds, that is too late: in the staging tests the door needed about 14 seconds to close (Measured — staging). Seats are an optional second limit that runs inside the store.</p>
-<pre>people inside ≤ K × running tasks</pre>
-<p>The check runs before the PHP framework starts. One atomic Lua script in Redis decides each request, so a visitor who is held costs one Redis call.</p>
-<ul>
-  <li><b>A seat has to be earned.</b> The first request takes a trial seat for 20 seconds, and a second request turns it into a real one. A bot that ignores cookies gives its seat back by itself. A real seat lasts 120 seconds after the visitor's last request.</li>
-  <li><b>The line keeps your place.</b> Visitors queue by the time of their first request. Someone who stops retrying for 75 seconds leaves the line, and gets the same place back on returning within ten minutes. The order is best effort: a free seat goes to whoever retries next among those near enough to the front.</li>
-  <li><b>Buying is protected.</b> A purchase step holds the seat for 15 minutes. Payment callbacks and form posts always pass. A shopper who lost a seat within the last hour gets it back on the payment result page even when the store is full, so the count can go slightly over the cap.</li>
-  <li><b>A full store answers 429.</b> The visitor sees the same waiting page as at the gate, and a deliberate hold is never counted as a server error.</li>
-  <li><b>Waiting people bring more tasks.</b> The controller reads how many are waiting and raises the minimum task count up to the service's maximum. The cap grows with each task that starts serving.</li>
-  <li><b>It fails open.</b> If Redis does not answer, the request passes, and that task skips Redis for the next 10 seconds.</li>
-</ul>
-<h3>Choosing K</h3>
-<p>I measured K on one task with half a vCPU. With 14 and 16 people per task, all three runs passed. With 17, CPU reached 62.3%, over my 60% limit (Measured — staging). Staging runs at 20: I accepted CPU of 77–80% under load to let more people in. K belongs to one site on one task size, so every site has to measure its own.</p>
-<h3>Before and after</h3>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:22%"><col style="width:39%"><col></colgroup>
-  <thead><tr><th scope="col">Load test (Measured — staging)</th><th scope="col">Gate only, 8–9 Dec</th><th scope="col">Gate and seats, 21 Dec</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">500 people in 5 s, nobody leaves</th><td>700 timeouts, page p95 26.5 s. A repeat had no failures and a p95 of 23.1 s.</td><td><b>No failures, p95 483 ms.</b> 80 people got in and 420 kept waiting.</td></tr>
-    <tr><th scope="row">800 people in 3 s, on top of 10 shoppers</th><td>589 server errors and 1,126 timeouts, p95 16.1 s. A repeat was worse: 612 and 2,590, p95 20.7 s.</td><td><b>No failures, p95 354 ms.</b> 369 people got in over 25 minutes. A repeat on 24 Dec had no failures, a p95 of 316 ms and 365 people in.</td></tr>
-    <tr><th scope="row">45-minute peak, 500 people, nobody leaves</th><td>No failures, but the first shoppers inside saw a p95 of 5.75 s, and the door changed state 37 times.</td><td><b>No failures, p95 477 ms.</b> The number inside stayed at 80, and none of the last 420 arrivals got in.</td></tr>
-  </tbody>
-</table>
-</div>
-<p>A failure here is a server error or a timeout. Being asked to wait does not count as one, and the last column shows how many people that was. Staging stops at 4 tasks, so 80 people fill it, and when nobody leaves, nobody else gets in. The slowest 10-second window in the 21 Dec tests still had a p95 of 2.35 s. The gate-only runs also came before the December controller changes in section 06, so the table compares two releases and does not isolate the effect of seats.</p>
-
-<h2 id="platform"><span class="n">09</span>One platform, many sites</h2>
-<p class="sub">The first version was written for one store. I rebuilt it so that a site, meaning one app in one environment, is a single file. The code never checks which site it is running for.</p>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:26%"><col></colgroup>
-  <thead><tr><th scope="col">What a site file declares</th><th scope="col">Choices</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Capacity</th><td>ECS on an EC2 Auto Scaling group, Fargate, or a fixed size. A fixed size cannot use seats, because no task can be added.</td></tr>
-    <tr><th scope="row">Load balancer</th><td>Dedicated, or shared with other sites. With a shared one, only this site's target groups count towards its metrics.</td></tr>
-    <tr><th scope="row">DNS</th><td>Route 53, changed by the tool, or an external provider, changed by hand.</td></tr>
-    <tr><th scope="row">Contract with the app</th><td>Callbacks that must always pass, the probe page, static paths, and whether the app has the seat cap.</td></tr>
-  </tbody>
-</table>
-</div>
-<p>An unknown field, a missing one or an unsupported combination stops the tool before it touches AWS. Two sites may not share a host name, a resource prefix or a service.</p>
-<p>An operator CLI takes a site from file to live: look up the AWS resources, run read-only preflight checks, deploy, prove the door works by closing and reopening it, add the site to the console, then switch DNS. It refuses any AWS account other than the one in the site file. Commands that change a site need its name typed out, and most of them also show what will change and ask again. A deploy is refused while the controller is running the door.</p>
-<p>One real site runs on staging today. A second one is covered by tests that build its whole stack from its file alone and check that only its own names appear in the result.</p>
-
-<h2 id="operations"><span class="n">10</span>Operations</h2>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:24%"><col></colgroup>
-  <thead><tr><th scope="col">Console setting</th><th scope="col">What it does</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Whitelist</th><td>Routes that always pass, such as payment callbacks, written as <code>METHOD /path</code> with <code>*</code> for one segment, <code>{a|b}</code> for a choice and a trailing <code>**</code> for everything below. It is the only way for a visitor to skip the line; there are no secret links or bypass tokens.</td></tr>
-    <tr><th scope="row">People per task (K)</th><td>1 to 100, for sites with seats. The change shows as applied only after a full minute of app logs in which every task reports the new value.</td></tr>
-    <tr><th scope="row">Ticket length</th><td>5 to 120 minutes, 30 by default.</td></tr>
-    <tr><th scope="row">Probe page</th><td>Chosen from a vetted list, each page with its own slow limit. Samples taken on another page are dropped, so a change never mixes measurements.</td></tr>
-    <tr><th scope="row">CPU limit for opening</th><td>40 to 69%, 60 by default. At or above it the last opening steps wait.</td></tr>
-    <tr><th scope="row">Waiting page design</th><td>One HTML file per site, up to 128 KiB, with a preview for phone and desktop. If two people edit at once, the second save is refused.</td></tr>
-    <tr><th scope="row">Door actions</th><td>"Pause new admissions" holds until someone returns to automatic. Turning the entrance limit off sits in a separate emergency box. A partial opening is available only from the CLI and expires on its own, after 15 minutes by default.</td></tr>
-  </tbody>
-</table>
-</div>
-<p>The console has three screens, for admission, settings and history, in Japanese and English. It never writes the policy itself. It appends a command. The controller validates it, applies it in a DynamoDB transaction guarded by the revision, publishes it to the edge, and records the outcome: <code>APPLIED</code>, <code>SUPERSEDED</code>, <code>REJECTED</code> with a reason, or <code>EXPIRED</code> after five minutes. The operator name on each command comes from the identity token, never from the request body. The history screen can undo a change to K, the CPU limit, the ticket length or the probe page, and the undo is a new command with its own entry. The waiting page design is the exception to the command log: it is saved straight to the storage bucket with a version check.</p>
-
-<h2 id="security"><span class="n">11</span>Security model</h2>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:32%"><col></colgroup>
-  <thead><tr><th scope="col">Threat</th><th scope="col">Control</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Forged or edited tickets</th><td>HMAC-SHA256 over the whole ticket, constant-time comparison, strict regex parsing, length limits and a 5-second clock-skew allowance.</td></tr>
-    <tr><th scope="row">Skipping the gate</th><td>A WAF rule on the load balancer rejects requests without the CDN's secret header, except from allowlisted office networks. The edge strips client copies of internal headers.</td></tr>
-    <tr><th scope="row">Path tricks against the whitelist</th><td>The path is percent-decoded once and can match only if it is already in normal form. Dot segments, encoded slashes and control characters never match.</td></tr>
-    <tr><th scope="row">Open redirect from the waiting page</th><td>The return target must be a same-site path. It is percent-decoded up to four times and refused if a <code>%</code> is still left. A whitelisted target is reset to <code>/</code>, because it would bypass the gate and loop.</td></tr>
-    <tr><th scope="row">Console takeover</th><td>Cognito with MFA, a WAF IP allowlist, a secret header between the CDN and the API, rate limiting, and server-side validation of every input.</td></tr>
-    <tr><th scope="row">Harmful custom waiting page</th><td>The server accepts only listed HTML tags and attributes, with no scripts, forms, links or outside resources. The page is then drawn in a sandboxed frame whose content policy blocks scripts and requests.</td></tr>
-    <tr><th scope="row">One site affecting another</th><td>The console reaches each site through its own IAM role, assumed per site and per user. Caches are kept per site.</td></tr>
-    <tr><th scope="row">Faked command history</th><td>A final status without the controller's result fields is shown as <code>UNVERIFIED</code>.</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h2 id="decisions"><span class="n">12</span>Decisions behind the design</h2>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:22%"><col style="width:26%"><col></colgroup>
-  <thead><tr><th scope="col">Decision</th><th scope="col">Alternative I dropped</th><th scope="col">Reason</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">CloudFront Function with a key-value store</th><td>Lambda@Edge, or a check inside the application</td><td>About a millisecond per request (Not verified), priced per million, no cold starts. Held visitors never reach a server. The 10 KB limit is tight; it also forced the gate to stay small enough to audit line by line.</td></tr>
-    <tr><th scope="row">Probe every 5 s</th><td>CloudWatch alarms alone</td><td>The 37-minute hold on 5 Oct and the late alarms in B1. Probing through the CDN measures the same path visitors use.</td></tr>
-    <tr><th scope="row">Slowness closes, application errors alert</th><td>Closing on an error rate</td><td>Errors in this store came mostly from deploys and dependencies. Neutral answers freeze the door instead of guessing.</td></tr>
-    <tr><th scope="row">Arrival-time window</th><td>A random lottery, or a central queue</td><td>The lottery is unfair to early arrivals. A central queue needs a write per visitor. The window serves people by the second they arrived, at constant cost.</td></tr>
-    <tr><th scope="row">Head count inside the store</th><td>Counting people at the edge</td><td>The edge has no shared counter. The store already had Redis, and there the check can also see purchases in progress.</td></tr>
-    <tr><th scope="row">One file per site</th><td>A copy of the stack per app</td><td>A fix reaches every site, and an unsupported setup is refused before anything is deployed.</td></tr>
-    <tr><th scope="row">Fail open</th><td>Fail closed</td><td>If the gate cannot read its configuration, requests go through.</td></tr>
-    <tr><th scope="row">Command log with compare-and-set</th><td>The console writes the policy directly</td><td>Two operators can never silently overwrite each other, and every rejection has a recorded reason.</td></tr>
-    <tr><th scope="row">Doubling from 5%</th><td>A fixed ramp, or reopening at once</td><td>Five steps reach 80%, and each step is small enough to read in the probes before the next one.</td></tr>
-    <tr><th scope="row">Cookie set by the origin</th><td>A viewer-response function</td><td>The viewer-response version passed 7 of 7 local cases (Regression checks), but the docs do not say whether it sees the ticket header that the viewer-request function added. I kept origin-set cookies until I verify that on the staging distribution.</td></tr>
-  </tbody>
-</table>
-</div>
-
-<h2 id="verification"><span class="n">13</span>What I tested</h2>
-<ul>
-  <li><b>466 automated tests</b> (Test count) run on Node 22, the Lambda runtime. Another 5 run against DynamoDB Local. They cover ticket parsing, each gate branch, controller transitions, command validation, assertions on the synthesized CloudFormation templates and the console API's refusal paths.</li>
-  <li><b>A local end-to-end run</b> starts the gate, the controller on its normal cadence, DynamoDB Local with real transactions and the console API, then drives a full close, queue and reopen cycle. The last run passed 51 checks over 2,652 simulated page loads.</li>
-  <li><b>A controller simulator</b> runs the real controller and gate on a virtual clock against a modelled store, through traffic patterns and injected faults. The last run passed all 120 checks.</li>
-  <li><b>A load runner</b> plays hundreds of browser-like visitors that honour <code>Retry-After</code>, keep their cookies and leave after a while. Its eight staging tests produced the results in section 08.</li>
-  <li><b>A review pass per phase.</b> Before each phase was merged I ran automated security and correctness review tools on its diff and fixed or rejected each finding myself. Two bugs they caught: a malformed command at the head of the log could block every command behind it, and a command row with a final status but no result fields could pass as applied. Both are fixed and covered by tests.</li>
-</ul>
-
-<h2 id="cost"><span class="n">14</span>Running cost</h2>
-<p class="sub">AWS on-demand list prices for Asia Pacific (Tokyo) from the AWS Price List API, before tax and free tier. All figures are estimates (Estimate).</p>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
-  <thead><tr><th scope="col">Item</th><th scope="col">Basis</th><th scope="col" class="num">USD / month (Estimate)</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Controller (Lambda, Arm, 256 MB)</th><td>Running about 55 s of every minute to probe every 5 s: ≈ 602,000 GB-s at $0.0000133 per GB-s</td><td class="num">≈ 8.05</td></tr>
-    <tr><th scope="row">CloudWatch</th><td>9 alarms (12 metric units at $0.10), 3 custom metrics at $0.30, up to ≈ 350,000 metric reads at $0.01 per 1,000</td><td class="num">≈ 5.60</td></tr>
-    <tr><th scope="row">Secrets Manager</th><td>2 secrets at $0.40 (signing keys, origin header)</td><td class="num">0.80</td></tr>
-    <tr><th scope="row">DynamoDB on demand</th><td>Control reads every 5 s and writes every ~15 s at $0.1425 / $0.715 per million units; PITR on a tiny table</td><td class="num">≈ 0.50</td></tr>
-    <tr><th scope="row">Logs and edge store updates</th><td>Controller logs at $0.76 per GB; hourly audit and policy publishes</td><td class="num">≈ 1.40</td></tr>
-    <tr><th scope="row">Ops console (shared by all sites)</th><td>WAF web ACL $5 + 1 rule $1, 1 secret, HTTP API at $1 per million, Cognito at $0.015 per active user</td><td class="num">≈ 6.50</td></tr>
-    <tr class="total"><th scope="row">Fixed total, first site</th><td>Each additional site adds roughly $16.5, plus $1 per rule added to an existing WAF web ACL</td><td class="num">≈ 23</td></tr>
-    <tr><th scope="row">Seats, per site (optional)</th><td>10 custom metrics, 2 alarms (3 metric units) and up to ≈ 175,000 extra metric reads. Uses the Redis the store already runs</td><td class="num">up to ≈ 5</td></tr>
-  </tbody>
-</table>
-</div>
-<div class="table-wrap">
-<table>
-  <colgroup><col style="width:30%"><col><col style="width:16%"></colgroup>
-  <thead><tr><th scope="col">Usage-based</th><th scope="col">Basis</th><th scope="col" class="num">USD (Estimate)</th></tr></thead>
-  <tbody>
-    <tr><th scope="row">Gate decisions</th><td>Per million viewer requests: function executions at $0.10 per million (first 2 million free) plus 2–4 edge store reads each</td><td class="num">≈ 0.20 / M</td></tr>
-    <tr><th scope="row">A crowd waiting</th><td>10,000 people held for one hour reload every 15–30 s, about 1.6 million edge responses, including CDN request fees</td><td class="num">≈ 3–5</td></tr>
-    <tr><th scope="row">Scale on close</th><td>Per extra host (e.g. m5a.large at $0.112 per hour), from the close until the door is fully open and load has been low for five minutes</td><td class="num">0.11 / h</td></tr>
-  </tbody>
-</table>
-</div>
-<p class="note">CDN request and transfer fees for normal traffic apply if the site is not already behind CloudFront, and CDN access logs turned on during a sale are billed separately. The controller's probe loop is the largest fixed line. I kept it because 5-second detection costs about $8 a month, against 1–3 minutes of delay with CloudWatch alone.</p>
-
-<h2 id="role"><span class="n">15</span>My role</h2>
-<ul>
-  <li><b>Design and build.</b> I wrote the design, the edge gate, the controller, the infrastructure code (AWS CDK in TypeScript), the console and its API, the operator CLI, the store-side middleware and seat cap, the simulator, the load runner and the runbooks, from September to December 2026.</li>
-  <li><b>Staging tests.</b> I ran the load tests in sections 06 and 08 and made each change listed there.</li>
-  <li><b>Release work.</b> I split the platform work into phases (rollback runbook and local environment, command log, multi-site contract, console, seats), each deployable on its own with its own review and rollback.</li>
-</ul>
-
-<h2 id="limits"><span class="n">16</span>Limits and next steps</h2>
-<ul>
-  <li><b>No production traffic yet.</b> One site runs on staging. The cutover command supports only sites restricted to known networks, so moving a public site behind the gate still needs a tool path.</li>
-  <li><b>Without seats, a sudden crowd gets in.</b> People who arrive together while the door is open are all let through. A site without the cap should pause admissions before a scheduled drop.</li>
-  <li><b>The seat cap is written for one application.</b> The platform side works for any site, but the counting code lives in the store's PHP code and needs Redis. Another framework needs its own version.</li>
-  <li><b>A gap between controller runs.</b> On 21 Dec the last probe was 17 seconds old when the next run started, past the 15-second limit. The controller fell back to CloudWatch and closed the door on a CPU alarm for about 30 seconds (Measured — staging). This is not fixed yet.</li>
-  <li><b>One-second arrival resolution.</b> Visitors who started waiting in the same second go in together.</li>
-  <li><b>The probe page matters.</b> A light page reacts late, so each site picks from a vetted list with a limit per page. Onboarding checks that the page answers 200 with the expected content type, because a fast error page or login redirect would look healthy.</li>
-  <li><b>Tickets are bearer tokens.</b> They are not bound to an IP address or device, so a queue cookie copied early could be shared. I kept it that way because mobile networks change IP addresses often. A queue cookie keeps its place for at most 12 hours, and an admission lasts at most three. Rate-based WAF rules or bot management can sit in front where that matters.</li>
-  <li><b>Viewer-response cookies.</b> Moving cookie issuance to a viewer-response function would remove the middleware, once I confirm on the staging distribution that it sees the header the gate adds.</li>
+  <li>Runs on staging with one site. No production traffic yet.</li>
+  <li>Public sites cannot be switched over with the CLI yet.</li>
+  <li>Without seats, a crowd that arrives while the door is open gets in.</li>
+  <li>The seat check is written for one PHP app and needs Redis.</li>
+  <li>A gap between controller runs can close the door for about 30 seconds. Not fixed yet.</li>
 </ul>
 
 <footer>Edge waiting room · engineering case study · © 2026 Huy Văn · CC BY 4.0</footer>
